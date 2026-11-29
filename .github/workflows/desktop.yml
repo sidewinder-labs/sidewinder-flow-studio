@@ -216,6 +216,9 @@ jobs:
           path: out/*
           if-no-files-found: error
           compression-level: 0        # installers are already compressed
+          # Test builds only: a tagged release keeps its installers as release
+          # assets, so the artifact copy needn't outlive a week (~800 MB per Linux run)
+          retention-days: 7
       - name: Attach to the draft release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
