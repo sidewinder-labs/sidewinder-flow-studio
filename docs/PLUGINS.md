@@ -452,6 +452,62 @@ Real examples: `plugins/sfs-plugin-tm1` and `plugins/sfs-plugin-powerbi`.
 
 ---
 
+## Databases and stores (connector plugins)
+
+A database SFS doesn't know yet is a connection type with `kind="sql"` (or
+`kind="storage"` for a file or table store). It uses the standard connection
+fields (host, port, database, user, password, extra options), so it declares
+**hints** instead of fields. The built-in types (PostgreSQL, ClickHouse, Azure
+Data Lake…) are registered exactly this way, in `app/connectors/builtin.py`:
+read them as examples.
+
+```python
+def register(api):
+    api.register_connection_type(
+        dialect="vertica", label="Vertica", kind="sql",
+        url=lambda v: f"vertica+vertica_python://{v.username}:{v.password}@{v.host}:{v.port or 5433}/{v.database}",
+        requires=("vertica_python",),                 # offered only when the driver imports
+        hints={"host": "vertica-host", "port": "5433", "database": "dbname"},
+        sqlglot="postgres",                           # enables the SQL engine and Explore
+    )
+```
+
+`url` gets a `ConnView` (host, port, database, username, password and extras,
+secrets already decrypted) and returns a SQLAlchemy URL. That is all a type
+needs: every other capability has a baseline, and a hook only makes it faster.
+
+| Hook (keyword) | Used by | Without it |
+|---|---|---|
+| `url(view)` | `get_engine`, every SQL path | — (required for `kind="sql"`) |
+| `connect_args(view)` | engines | none |
+| `test(view)` → `{"ok", "error"}` | the Test button | `SELECT 1` |
+| `requires` | the editor (installed types only) | always offered |
+| `hints` | editor placeholders: host, port, database, extra, password | blank |
+| `sqlglot` | SQL engine, Explore | neither is offered for the type |
+| `ibis` | the Ibis engine's backend scheme | the URL as it is |
+| `connectorx` | `fast_read` through ConnectorX | `fast_read` through SQLAlchemy |
+| `arrow_reader(url)`, `reader_name`, `reader_note` | `fast_read` with the database's own Arrow output: an object with `arrow(query)` → `pyarrow.Table` and `stream(query)` → batches | as above |
+| `bulk_write(job)`, `bulk_name`, `write_chunk_rows` | `fast_write`'s loader: `job` is an `app.connectors.bulk.WriteJob` (Arrow batches, the target, the mode); return rows written | batched inserts |
+| `write_options(view)` | values the loader needs that aren't in the URL (`job.options`) | none |
+| `explore=ExploreHooks(...)` | statement timeouts, timeout messages, exact median, row estimates, a faster table browser | client-side timeout, SQLGlot's median, the SQLAlchemy inspector |
+| `storage_options(view)` | `get_storage`, `read_delta`, `write_delta` (`kind="storage"`) | — (required for storage) |
+
+- **Test what you add.** A pack that brings a `bulk_write` or a ConnectorX
+  scheme tests it against a real database (a CI service container) in its own
+  tests; core tests only the baselines and the hook contract.
+- **Names are permanent**: `dialect` is saved with every connection. A built-in
+  name can't be taken over; a duplicate is ignored with a warning.
+- **A connection whose type isn't installed** is kept: the editor marks it
+  *not installed*, and only nodes that use it fail, naming the connector.
+
+### Plugin API version
+
+`api.PLUGIN_API_VERSION` is `(2, 1)`. The minor number grows when something is
+added; the major number changes only on a breaking change to `RegistryAPI`,
+the engine or connection-type hooks, `WriteJob`, `ConnView`, `ExploreHooks`, or
+the helpers node code relies on. A plugin that needs a hook added in 2.1 checks
+`getattr(api, "PLUGIN_API_VERSION", (2, 0)) >= (2, 1)`.
+
 ## Sign-in providers (optional)
 
 SFS's sign-in is one interface with replaceable providers. Community ships the

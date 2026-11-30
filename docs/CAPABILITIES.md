@@ -313,7 +313,29 @@ df = pl.DataFrame({"rows_written": [n]})   # keep the node's own output small
 > runs SQL, so it can't call it; add a Polars node after the DuckDB one. For large
 > loads prefer Polars: a pandas node loads its whole input into memory first.
 
-It automatically uses each database's native bulk loader — PostgreSQL `COPY`, ClickHouse native insert, SQL Server `fast_executemany`, MySQL/StarRocks/Doris batched insert, Oracle array binding, and Iceberg via pyiceberg — falling back to a batched insert for anything else. This is typically 10–100× faster than `to_sql`. For upserts, `fast_write` into a staging table then run your merge SQL via a SQL node.
+It automatically uses each database's native bulk loader — PostgreSQL `COPY`, ClickHouse native insert, SQL Server `fast_executemany`, MySQL `LOAD DATA`, StarRocks/Doris Stream Load, Oracle array binding, Iceberg via pyiceberg, Delta on a storage connection — falling back to a batched insert for anything else, including databases added by connector plugins. This is typically 10–100× faster than `to_sql`. For upserts, `fast_write` into a staging table then run your merge SQL via a SQL node.
+
+**MySQL `LOAD DATA`** is the fastest MySQL load. It needs `local_infile` allowed on both sides: add `local_infile=1` to the connection's extra options, and the server must have it on (`SET GLOBAL local_infile = 1`). Without either, `fast_write` uses batched inserts, and the log says why. MySQL would normally skip rows it can't store with only a warning; SFS checks every load and rolls it back instead, so nothing is lost silently.
+
+**StarRocks / Doris Stream Load** sends each batch over the FE's HTTP port, much faster than inserts. It's off unless the connection's extra options include `stream_load=1` (and `http_port=…` if it isn't 8030), because that port is often not reachable where the query port is. Each batch is its own load, like the inserts.
+
+### Delta tables — `write_delta`
+
+On an **Azure Data Lake** connection, or for a local folder, write Delta tables without a query engine:
+
+```python
+write_delta(df, "gold/loans", "Prod ADLS")                                 # append (creates the table)
+write_delta(df, "gold/loans", "Prod ADLS", replace_where={"dt": days})     # replace those days only
+write_delta(df, "gold/loans", "Prod ADLS", replace_where={("project", "dt"): slices})
+fast_write(df, "Prod ADLS", "gold/loans")                                  # the same as the first line
+delta_maintenance("gold/loans", "Prod ADLS", vacuum_hours=168)            # compact small files, weekly
+```
+
+- **One atomic commit per write**: readers (Power BI Direct Lake, Spark, DuckDB) see the table before or after it, never half-written, and a failed write changes nothing.
+- **`replace_where`** replaces only those slices: rows deleted at the source disappear too, which a key-based MERGE wouldn't do, and running it again is safe. Empty input deletes the slices. Every input row must belong to the slices.
+- **The table's schema wins** once it exists: columns are matched by name and cast; an extra column fails, naming it. A new table stores timezone-less timestamps as **UTC** with the same clock values, because the timezone-less type isn't read by every reader (Fabric among them); `timestamps="keep"` opts out.
+- **Paths**: a path without a scheme is inside the connection's default container (`abfss://container@account.dfs.core.windows.net/gold/loans`); a full URI or a local folder is used as it is.
+- **Maintenance**: frequent slice replacements leave small files; `delta_maintenance` merges them, and `vacuum_hours` deletes unreferenced files older than that. delta-rs can't write V-Order: for that, run `OPTIMIZE … VORDER` in Fabric.
 
 ## Persist & Resume (checkpointing)
 
@@ -345,6 +367,8 @@ Supported dialects and what the fields mean:
 | ClickHouse | host | database | `protocol=https` (for port 8443) |
 | Redshift | cluster endpoint | db | — (port 5439) |
 | Azure Data Lake | storage account | container | `sas_token=...` or `client_id/client_secret/tenant_id` |
+| MySQL (fast loads) | — | — | `local_infile=1` (`fast_write` with LOAD DATA) |
+| StarRocks / Doris (fast loads) | — | — | `stream_load=1&http_port=8030` (`fast_write` with Stream Load) |
 
 **Using a connection in a processor:**
 ```python
@@ -354,7 +378,7 @@ eng = get_engine("Prod Postgres")                                              #
 
 **SQL Server needs Microsoft's ODBC driver** on the machine running SFS for `get_engine`, writing (`fast_write`), the SQL engine and Explore: install **ODBC Driver 18 for SQL Server** ([Windows, Linux, macOS](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server)) and set `driver=ODBC Driver 18 for SQL Server` in the connection's extra options. Without it, the connection test fails with an error naming the missing driver. `fast_read` and the Database read node don't need it: they reach SQL Server through ConnectorX, which speaks its protocol directly.
 
-**In the desktop app**, the drivers for PostgreSQL, MySQL/MariaDB (and StarRocks, Doris), SQL Server, Oracle, ClickHouse, Trino and SQLite are built in. Snowflake, BigQuery, Redshift, Databricks, Druid, Azure Data Lake, Delta and Iceberg need the server edition (Docker). On the desktop, a database on your own computer is at `localhost`, not `host.docker.internal`.
+**In the desktop app**, the drivers for PostgreSQL, MySQL/MariaDB (and StarRocks, Doris), SQL Server, Oracle, ClickHouse, Trino and SQLite are built in. Snowflake, BigQuery, Redshift, Databricks, Druid, Azure Data Lake, Delta and Iceberg need the server edition (Docker). The connection editor only offers the types whose drivers are installed; a saved connection of another type (an imported one, say) is marked *not installed*, and only nodes that use it fail, saying so. On the desktop, a database on your own computer is at `localhost`, not `host.docker.internal`.
 
 **Export and import connections** (Meta → Connections → *Export connections*): one file with each connection's name, dialect, host, port, database, username, non-secret options and Explore browser settings, plus your variables. It never holds a password or a secret option. Importing on another machine creates each connection marked **needs credentials** (a node using it fails with that message, not a login error) until you edit it and enter what it lacks. A name that already exists can be skipped, overwritten (the password and secret options stored here are kept), or imported under a new name.
 

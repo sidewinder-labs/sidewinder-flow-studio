@@ -137,7 +137,7 @@ fast_write(df, connection_name, table, mode='append', **kwargs)
 
 Bulk-load a DataFrame into a table, with the database's own fast loader.
 
-PostgreSQL COPY, ClickHouse native insert, SQL Server fast_executemany, MySQL/StarRocks/Doris and Oracle batched inserts, Iceberg via pyiceberg; a batched to_sql for anything else. Far faster than df.to_sql. Accepts pandas, Polars (also lazy), Arrow and DuckDB relations. Creates the table if it is missing. Data is sent in batches as it is read: a Polars LazyFrame (e.g. pl.scan_csv) streams from its source to the database without ever being loaded whole, so loads larger than memory work. Where the database has transactions (PostgreSQL, SQL Server, MySQL/MariaDB with InnoDB, Oracle, SQLite), each load is one, so a failure leaves the table as it was. ClickHouse, StarRocks, Doris and Iceberg have none: a failure there can leave part of the rows, so load a staging table and swap it in.
+PostgreSQL COPY, ClickHouse native insert, SQL Server fast_executemany, MySQL LOAD DATA (with local_infile on), StarRocks/Doris Stream Load (stream_load=1 in the connection's options), Oracle array binding, Iceberg via pyiceberg, Delta on a storage connection (see write_delta); batched inserts for anything else. Far faster than df.to_sql. Accepts pandas, Polars (also lazy), Arrow and DuckDB relations. Creates the table if it is missing. Data is sent in batches as it is read: a Polars LazyFrame (e.g. pl.scan_csv) streams from its source to the database without ever being loaded whole, so loads larger than memory work. Where the database has transactions (PostgreSQL, SQL Server, MySQL/MariaDB with InnoDB, Oracle, SQLite), each load is one, so a failure leaves the table as it was. ClickHouse, StarRocks, Doris and Iceberg have none: a failure there can leave part of the rows, so load a staging table and swap it in. A Delta write is one atomic commit.
 
 - `df`: the data to write.
 - `connection_name`: the target connection's name.
@@ -145,11 +145,56 @@ PostgreSQL COPY, ClickHouse native insert, SQL Server fast_executemany, MySQL/St
 - `mode`: "append" (default) or "replace" (empties the table first).
 - `recreate`: True drops and recreates the table (replace keeps its definition).
 - `chunk_rows`: rows per batch (default 200k PostgreSQL, 100k ClickHouse, 50k others).
+- `replace_where`: Delta only — replace these slices (see write_delta).
 
 **Returns:** int: the number of rows written
 
 ```python
 fast_write(df, "warehouse", "public.orders", mode="replace")
+```
+
+### `write_delta`
+
+```python
+write_delta(df, path, storage_conn=None, mode='append', replace_where=None, partition_by=None, timestamps='utc')
+```
+
+Write a Delta Lake table, locally or on a storage connection, in one atomic commit.
+
+- `df`: pandas, Polars (also lazy, streamed), Arrow or a DuckDB relation.
+- `path`: a local folder, an object-store URI (abfss://, s3://…), or a path inside storage_conn's default container.
+- `storage_conn`: optional storage connection name, for credentials.
+- `mode`: "append" (default) or "replace" (the whole table).
+- `replace_where`: replace only these slices, e.g. {"dt": [d1, d2]} or {("project", "dt"): [("a", d1)]}; rows deleted at the source go too. Empty input deletes the slices. Safe to run again.
+- `partition_by`: partition columns, used when the table is created.
+- `timestamps`: "utc" (default) stores timezone-less timestamps as UTC, keeping the clock values; "keep" leaves them timezone-less.
+
+**Returns:** int: the number of rows written
+
+```python
+write_delta(df, "gold/loans", "lake", replace_where={"dt": days})
+```
+
+### `delta_maintenance`
+
+```python
+delta_maintenance(path, storage_conn=None, compact=True, vacuum_hours=None, dry_run=False)
+```
+
+Compact a Delta table's small files, and optionally vacuum old ones.
+
+Frequent slice replacements leave many small files; compacting merges them. vacuum_hours deletes files no longer referenced and older than that (time travel before it stops working). delta-rs can't write V-Order: for that, run OPTIMIZE … VORDER in Fabric.
+
+- `path`: as for write_delta.
+- `storage_conn`: optional storage connection name.
+- `compact`: merge small files (default True).
+- `vacuum_hours`: also delete unreferenced files older than this.
+- `dry_run`: with vacuum, only count what would be deleted.
+
+**Returns:** dict: the metrics delta-rs reports
+
+```python
+delta_maintenance("gold/loans", "lake", vacuum_hours=168)
 ```
 
 ### `get_engine`

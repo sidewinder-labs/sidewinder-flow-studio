@@ -31,6 +31,8 @@ SFS_HELPERS = (
     ("read_iceberg", "Read data", ("pandas", "polars")),
     ("list_files", "Files", ("pandas", "polars")),
     ("fast_write", "Write data", ("pandas", "polars")),
+    ("write_delta", "Write data", ("pandas", "polars")),
+    ("delta_maintenance", "Write data", ("pandas", "polars")),
     ("get_engine", "Connections", ("pandas", "polars")),
     ("get_storage", "Connections", ("pandas", "polars")),
     ("vars", "Variables", ("pandas", "polars", "chart")),

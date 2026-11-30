@@ -5,16 +5,18 @@ returning pandas in pandas nodes and Polars in Polars nodes), `read_tables()`,
 and the no-code Database read node, which outputs Arrow so any downstream
 engine, DuckDB included, consumes it unchanged.
 
-Paths, fastest first:
+Paths, fastest first. Which ones a database has comes from its connection
+type (app.connectors): a connector pack adds them without changes here.
 
-  * ConnectorX: Rust, straight into Arrow, no Python objects per row. With
-    `partition_on`, the range of that column is split into slices read in
-    parallel threads.
-  * ClickHouse: its HTTP interface returns query results as ArrowStream;
-    slices of `partition_on` are fetched in parallel threads. (ConnectorX only
-    reaches ClickHouse through the MySQL protocol, which is often not exposed.)
-  * SQLAlchemy: `pd.read_sql`, then Arrow. Used for dialects ConnectorX does not
-    support, connections with connect_args a URI can't express, or when
+  * A native Arrow reader (the type's `arrow_reader` hook), e.g. ClickHouse,
+    whose HTTP interface returns ArrowStream; slices of `partition_on` are
+    fetched in parallel threads. (ConnectorX only reaches ClickHouse through
+    the MySQL protocol, which is often not exposed.)
+  * ConnectorX (the type's `connectorx` scheme): Rust, straight into Arrow, no
+    Python objects per row. With `partition_on`, the range of that column is
+    split into slices read in parallel threads.
+  * SQLAlchemy, the baseline every SQL type has: `pd.read_sql`, then Arrow.
+    Also used for connections with connect_args a URI can't express, or when
     connectorx isn't installed. Partitioning is ignored there, with a note.
 
 Every read returns (pyarrow.Table, info); info["path"] says which one ran.
@@ -32,17 +34,6 @@ log = logging.getLogger("sfs.fast_read")
 
 BROKEN = "sfs-broken://"            # mirrors connection_service.BROKEN_URL_PREFIX
 DEFAULT_PARTITIONS = 4
-
-# SFS dialect → ConnectorX URI scheme, for the dialects ConnectorX reads.
-_CX_SCHEME = {
-    "postgresql": "postgresql",
-    "redshift": "redshift",
-    "mysql": "mysql",
-    "mssql": "mssql",
-    "oracle": "oracle",
-    "sqlite": "sqlite",
-}
-
 
 class FastReadError(ValueError):
     pass
@@ -76,7 +67,9 @@ def connectorx_uri(url: str, dialect: str) -> str | None:
     """The ConnectorX URI for a SQLAlchemy URL, or None if ConnectorX can't read it."""
     import sqlalchemy as sa
 
-    scheme = _CX_SCHEME.get(dialect)
+    from app import connectors
+    t = connectors.get(dialect)
+    scheme = t.connectorx if t else None
     if not scheme:
         return None
     u = sa.engine.make_url(url)
@@ -126,7 +119,9 @@ def _cx_read(uri: str, query: str, partition_on: str | None, rng, partitions: in
 
 # ── ClickHouse over HTTP, as Arrow ───────────────────────────────────────────
 
-class _ClickHouse:
+class ClickHouseArrow:
+    """ClickHouse's arrow_reader: query results as ArrowStream over HTTP."""
+
     def __init__(self, url: str):
         import sqlalchemy as sa
         u = sa.engine.make_url(url)
@@ -146,6 +141,13 @@ class _ClickHouse:
             return pa.table({})
         with pa.ipc.open_stream(r.content) as reader:
             return reader.read_all()
+
+    def stream(self, query: str):
+        return _ch_stream(self, query)
+
+
+_ClickHouse = ClickHouseArrow
+
 
 
 # ── Partitioning ─────────────────────────────────────────────────────────────
@@ -187,21 +189,23 @@ def _plan(url: str, dialect: str, connect_args, partition_on, partitions):
         raise FastReadError("No such connection.")
     if url.startswith(BROKEN):
         raise FastReadError(url[len(BROKEN):])
-    if url.startswith("adls://"):
-        raise FastReadError("This is an Azure Data Lake storage connection: it has no SQL to read. "
-                            "Use get_storage() with pd.read_parquet('abfs://…') instead.")
+    from app import connectors
+    t = connectors.get(dialect)
+    if t is not None and t.kind == "storage":
+        raise FastReadError(f"This is a {t.label} storage connection: it has no SQL to read. "
+                            "Use read_delta(), or get_storage() with pd.read_parquet('abfs://…').")
     partitions = int(partitions or DEFAULT_PARTITIONS) if partition_on else 1
     uri = connectorx_uri(url, dialect) if not connect_args else None
-    if dialect == "clickhouse":
-        path = "clickhouse-arrow"
+    reader = None
+    if t is not None and t.arrow_reader is not None:
+        path, reader = t.reader_name or f"{dialect}-arrow", t.arrow_reader
     elif uri and _cx_available():
         path = "connectorx"
     else:
         path = "sqlalchemy"
     notes = []
-    if path == "clickhouse-arrow" and partition_on:
-        notes.append("ClickHouse already reads on all cores: partitioning helps only on a column "
-                     "in the table's ORDER BY; otherwise each slice scans the whole table.")
+    if t is not None and t.arrow_reader is not None and partition_on and t.reader_note:
+        notes.append(t.reader_note)
     if path == "sqlalchemy":
         why = ("its connection options (connect_args) can't be passed to ConnectorX" if connect_args
                else "connectorx isn't installed" if uri
@@ -209,7 +213,7 @@ def _plan(url: str, dialect: str, connect_args, partition_on, partitions):
         notes.append(f"Read with SQLAlchemy because {why}.")
         if partition_on:
             notes.append("partition_on is ignored on this path.")
-    return path, uri, partitions, notes
+    return path, uri, partitions, notes, reader
 
 
 def _info(path, rows, qs, partition_on, partitions, notes) -> dict:
@@ -227,11 +231,11 @@ def read(url: str, dialect: str, connect_args: dict | None = None, *,
          partition_on: str | None = None, partitions: int | None = None,
          source_col: str | None = "_source_table") -> tuple[pa.Table, dict]:
     """Read from a database connection into one Arrow table. See the module doc."""
-    path, uri, partitions, notes = _plan(url, dialect, connect_args, partition_on, partitions)
+    path, uri, partitions, notes, reader = _plan(url, dialect, connect_args, partition_on, partitions)
     qs = queries(table=table, tables=tables, sql=sql, schema=schema)
     parts = []
     for query, source in qs:
-        part = _read_one(path, url, uri, connect_args, query, partition_on, partitions)
+        part = _read_one(path, url, uri, connect_args, query, partition_on, partitions, reader)
         if source and source_col:
             part = part.append_column(source_col, pa.array([source] * part.num_rows, pa.string()))
         parts.append(part)
@@ -258,7 +262,7 @@ def _concat(tables: list[pa.Table]) -> pa.Table:
     return tables[0] if len(tables) == 1 else pa.concat_tables(tables, promote_options="default")
 
 
-def _read_one(path, url, uri, connect_args, query, partition_on, partitions) -> pa.Table:
+def _read_one(path, url, uri, connect_args, query, partition_on, partitions, reader=None) -> pa.Table:
     if path == "connectorx":
         if not partition_on:
             return _cx_read(uri, query, None, None, 1)
@@ -271,8 +275,8 @@ def _read_one(path, url, uri, connect_args, query, partition_on, partitions) -> 
             out.append(_cx_read(uri, _nulls_query(query, partition_on), None, None, 1))
         return _concat(out)
 
-    if path == "clickhouse-arrow":
-        ch = _ClickHouse(url)
+    if path not in ("connectorx", "sqlalchemy"):
+        ch = reader(url)
         if not partition_on or partitions <= 1:
             return ch.arrow(query)
         lo, hi, nulls = _check_partition_column(ch.arrow(_min_max_query(query, partition_on)), partition_on)
@@ -410,7 +414,7 @@ def _sa_stream(url, connect_args, query: str):
         eng.dispose()
 
 
-def _stream_one(path, url, uri, connect_args, query, partition_on, partitions):
+def _stream_one(path, url, uri, connect_args, query, partition_on, partitions, reader=None):
     if path == "connectorx":
         if not partition_on:
             yield from _cx_stream(uri, query)
@@ -425,20 +429,20 @@ def _stream_one(path, url, uri, connect_args, query, partition_on, partitions):
             yield from _cx_stream(uri, _nulls_query(query, partition_on))
         return
 
-    if path == "clickhouse-arrow":
-        ch = _ClickHouse(url)
+    if path not in ("connectorx", "sqlalchemy"):
+        ch = reader(url)
         if not partition_on or partitions <= 1:
-            yield from _ch_stream(ch, query)
+            yield from ch.stream(query)
             return
         lo, hi, nulls = _check_partition_column(ch.arrow(_min_max_query(query, partition_on)), partition_on)
         slices = _slices(lo, hi, partitions)
         if len(slices) <= 1 and not nulls:
-            yield from _ch_stream(ch, query)
+            yield from ch.stream(query)
             return
-        gens = [_ch_stream(ch, f"SELECT * FROM ({query}) AS sfs_q WHERE {partition_on} >= {a!r} "
-                               f"AND {partition_on} {'<=' if last else '<'} {b!r}") for a, b, last in slices]
+        gens = [ch.stream(f"SELECT * FROM ({query}) AS sfs_q WHERE {partition_on} >= {a!r} "
+                          f"AND {partition_on} {'<=' if last else '<'} {b!r}") for a, b, last in slices]
         if nulls:
-            gens.append(_ch_stream(ch, _nulls_query(query, partition_on)))
+            gens.append(ch.stream(_nulls_query(query, partition_on)))
         yield from _parallel(gens)
         return
 
@@ -456,13 +460,13 @@ def read_to_ipc(out_path: str, url: str, dialect: str, connect_args: dict | None
 
     from app.core.arrow_files import ipc_writer      # closed before the rename (Windows)
     from app.core.memory_guard import check
-    path, uri, partitions, notes = _plan(url, dialect, connect_args, partition_on, partitions)
+    path, uri, partitions, notes, reader = _plan(url, dialect, connect_args, partition_on, partitions)
     qs = queries(table=table, tables=tables, sql=sql, schema=schema)
     tmp = f"{out_path}.{uuid.uuid4().hex[:12]}.tmp"
     writer, wschema, n = None, None, 0
     try:
         for query, source in qs:
-            for batch in _stream_one(path, url, uri, connect_args, query, partition_on, partitions):
+            for batch in _stream_one(path, url, uri, connect_args, query, partition_on, partitions, reader):
                 check()                                      # memory budget: stop between batches
                 if source and source_col:
                     batch = batch.append_column(source_col, pa.array([source] * batch.num_rows, pa.string()))

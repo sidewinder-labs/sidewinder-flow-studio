@@ -132,9 +132,12 @@ def _insp_schemas(engine, s: dict) -> list[str]:
 # ── Entry points ─────────────────────────────────────────────────────────────
 
 def schemas(engine, dialect: str, s: dict) -> list[dict]:
-    """Visible schemas, with object counts where the catalog gives them cheaply."""
-    if dialect == "postgres":
-        return _pg_schemas(engine, s)
+    """Visible schemas, with object counts where the catalog gives them cheaply
+    (the type's `schemas` Explore hook, e.g. PostgreSQL's catalog)."""
+    from app.connectors import explore_hooks
+    hook = explore_hooks(dialect).schemas
+    if hook:
+        return hook(engine, s)
     return [{"schema": x, "count": None} for x in _insp_schemas(engine, s)]
 
 
@@ -143,8 +146,10 @@ def objects(engine, dialect: str, s: dict, schema: str | None = None, q: str | N
     """Tables and views: of one schema, matching `q` across schemas, or (neither) all."""
     q = (q or "").strip() or None
     limit = limit or (SEARCH_LIMIT if q else SCHEMA_LIMIT)
-    if dialect == "postgres":
-        return _pg_objects(engine, s, schema, q, limit)
+    from app.connectors import explore_hooks
+    hook = explore_hooks(dialect).objects
+    if hook:
+        return hook(engine, s, schema, q, limit)
     out, truncated = [], False
     for sch in ([schema] if schema is not None else _insp_schemas(engine, s)):
         if not _schema_ok(sch, s):

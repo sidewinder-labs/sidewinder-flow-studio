@@ -9,6 +9,8 @@ kept verbatim, so nothing SQLGlot can't round-trip is ever rewritten.
 
 Guardrails: a row cap, a per-dialect statement timeout (server-side where the
 database supports one), and SQL sources limited to a single read query.
+What differs per database (timeouts, medians, catalog queries) comes from its
+connection type's Explore hooks (app.connectors), looked up by SQLGlot dialect.
 Credentials stay in the connection service — engines are built from
 connection_maps() and cached here by URL.
 """
@@ -59,22 +61,15 @@ def engine_for(name: str, url: str, connect_args: dict | None):
 
 def _median(dialect: str):
     """Median as an exact aggregate in the target dialect — SQLGlot's generic
-    transpile is invalid on several (PERCENTILE_CONT(x, 0.5) on Trino/MySQL)."""
-    from sqlglot import exp
-
-    if dialect == "clickhouse":
-        # median() is a sampled estimate; quantileExactInclusive matches DuckDB's
-        # exact, interpolating median.
-        return lambda n: exp.ParameterizedAgg(this="quantileExactInclusive",
-                                              expressions=[exp.Literal.number(0.5)], params=[n.this])
-    if dialect == "trino":
-        # Trino has no exact percentile aggregate.
-        return lambda n: exp.Anonymous(this="approx_percentile", expressions=[n.this, exp.Literal.number(0.5)])
-    if dialect in ("mysql", "tsql", "starrocks", "doris"):
+    transpile is invalid on several (PERCENTILE_CONT(x, 0.5) on Trino/MySQL).
+    The type's Explore hook gives it; None keeps SQLGlot's."""
+    from app.connectors import MEDIAN_UNSUPPORTED, explore_hooks
+    med = explore_hooks(dialect).median
+    if med == MEDIAN_UNSUPPORTED:
         def unsupported(n):
             raise compiler.CompileError(f"Median isn't available as an aggregate on {dialect} — use mean or another measure")
         return unsupported
-    return None
+    return med
 
 
 def _body(compiled: str, dialect: str):
@@ -150,53 +145,31 @@ def live_sql(compiled: str, relation: str, dialect: str, cap: int | None, pretty
 
 # ── timeouts ──────────────────────────────────────────────────────────────────
 
-# What each database says when its own statement timeout fires. Kept to the
-# exact phrases: a looser match (e.g. "max_execution_time") also catches
-# "cannot modify max_execution_time in readonly mode".
-_TIMEOUT_MARKERS = (
-    "canceling statement due to statement timeout",      # PostgreSQL, Redshift
-    "timeout_exceeded",                                  # ClickHouse (code 159)
-    "maximum statement execution time exceeded",         # MySQL
-    "reached its statement or warehouse timeout",        # Snowflake
-    "exceeded_time_limit", "exceeded maximum time limit",  # Trino
-)
-_SERVER_TIMEOUT = ("postgres", "redshift", "mysql", "clickhouse", "snowflake", "trino")
+# What each database says when its own statement timeout fires (each type's
+# timeout_markers). Kept to the exact phrases: a looser match (e.g.
+# "max_execution_time") also catches "cannot modify max_execution_time in
+# readonly mode".
 
 
 def _execute(engine, dialect: str, sql: str, timeout: float) -> list[dict]:
     """Run with a server-side timeout where the database has one; elsewhere stop
     waiting after `timeout` (the database may finish the query on its own)."""
+    from app.connectors import explore_hooks, timeout_markers
+    hooks = explore_hooks(dialect)
     secs = max(1, int(timeout))
 
     def run(text: str, set_timeout: bool) -> list[dict]:
         with engine.connect() as c:
-            if set_timeout and dialect == "postgres":
-                # LOCAL: ends with the transaction, which the pool rolls back on
-                # return — nothing to reset, even after a cancelled query.
-                c.exec_driver_sql(f"SET LOCAL statement_timeout = {secs * 1000}")
-            elif set_timeout and dialect == "redshift":
-                c.exec_driver_sql(f"SET statement_timeout = {secs * 1000}")
-            elif set_timeout and dialect == "mysql":
-                c.exec_driver_sql(f"SET SESSION max_execution_time = {secs * 1000}")
-            elif set_timeout and dialect == "snowflake":
-                c.exec_driver_sql(f"ALTER SESSION SET STATEMENT_TIMEOUT_IN_SECONDS = {secs}")
-            elif set_timeout and dialect == "trino":
-                c.exec_driver_sql(f"SET SESSION query_max_execution_time = '{secs}s'")
+            if set_timeout and hooks.timeout_set:
+                hooks.timeout_set(c, secs)
             try:
                 # exec_driver_sql: no bind-parameter parsing, so `::` casts survive
                 cur = c.exec_driver_sql(text)
                 cols = list(cur.keys())
                 return [dict(zip(cols, r)) for r in cur.fetchall()]
             finally:
-                if set_timeout and dialect == "redshift":
-                    # Pooled connection: clear the session setting. A timed-out
-                    # query leaves the transaction aborted, so roll back first,
-                    # and never let cleanup hide the original error.
-                    try:
-                        c.rollback()
-                        c.exec_driver_sql("RESET statement_timeout")
-                    except Exception:
-                        pass
+                if set_timeout and hooks.timeout_reset:
+                    hooks.timeout_reset(c)          # pooled connection: clear the session setting
 
     def waited(text: str) -> list[dict]:
         pool = ThreadPoolExecutor(max_workers=1)
@@ -208,22 +181,22 @@ def _execute(engine, dialect: str, sql: str, timeout: float) -> list[dict]:
             pool.shutdown(wait=False)
 
     try:
-        if dialect == "clickhouse":
+        if hooks.timeout_query:
             try:
-                return run(f"{sql}\nSETTINGS max_execution_time = {secs}", False)
+                return run(hooks.timeout_query(sql, secs), False)
             except Exception as exc:
-                # readonly=1 users may not change any setting, this one included.
+                # A read-only user may not change any setting, this one included.
                 if "readonly" not in str(exc).lower():
                     raise
-                log.info("explore: ClickHouse user is readonly=1; timing out client-side")
+                log.info("explore: %s user is read-only; timing out client-side", dialect)
                 return waited(sql)
-        if dialect in _SERVER_TIMEOUT:
+        if hooks.timeout_set:
             return run(sql, True)
         return waited(sql)
     except QueryTimeout:
         raise
     except Exception as exc:
-        if any(m in str(exc).lower() for m in _TIMEOUT_MARKERS):
+        if any(m in str(exc).lower() for m in timeout_markers()):
             raise QueryTimeout(f"Query stopped after {timeout:g} s — filter or aggregate further")
         raise
 
@@ -299,25 +272,19 @@ def live_query(engine, dialect: str, kind: str, payload: dict, fields: list[dict
     final = live_sql(compiled, relation_sql(kind, dialect, table=table, sql=sql), dialect, cap)
     t1 = time.perf_counter()
     rows = _execute(engine, dialect, final, timeout)
-    if dialect == "clickhouse":
+    from app.connectors import explore_hooks
+    if explore_hooks(dialect).array_results:
         _decode_arrays(rows, _array_columns(compiled))
     t2 = time.perf_counter()
     log.info("explore live %s %.0f ms: %s", table or "sql", (t2 - t1) * 1000, final)
     return Result(rows[:cap], final, (t1 - t0) * 1000, (t2 - t1) * 1000, len(rows) > cap)
 
 
-_ROW_ESTIMATES = {
-    # One cheap catalog query per dialect: planner statistics, not COUNT(*).
-    "postgres": "SELECT n.nspname, c.relname, c.reltuples::bigint FROM pg_class c "
-                "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','m','p')",
-    "redshift": "SELECT \"schema\", \"table\", tbl_rows FROM svv_table_info",
-    "clickhouse": "SELECT database, name, total_rows FROM system.tables",
-    "mysql": "SELECT table_schema, table_name, table_rows FROM information_schema.tables",
-}
-
-
 def _estimates(engine, dialect: str) -> dict[tuple, int]:
-    q = _ROW_ESTIMATES.get(dialect)
+    # One cheap catalog query per database (its type's row_estimates):
+    # planner statistics, not COUNT(*).
+    from app.connectors import explore_hooks
+    q = explore_hooks(dialect).row_estimates
     if not q:
         return {}
     try:

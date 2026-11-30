@@ -21,6 +21,7 @@ import { openNodeInExplore } from '@/components/nodes/ReportNodes'
 import { useInsertTarget } from '@/components/help/insert'
 import { openHelp } from '@/components/help/HelpPanel'
 import { useTheme, monacoTheme } from '@/hooks/useTheme'
+import { useDatabaseTypes } from '@/utils/engines'
 
 const EDITOR_OPTS = {
   minimap: { enabled: false },
@@ -304,6 +305,7 @@ export function ProcessorPanel({ nodeId }: { nodeId: string }) {
   const persist = (data.persist ?? { enabled: false, target: 'local', table_name: '' }) as any
   const [targetConn, setTargetConn] = useState<string>(data.target_connection ?? '')
   const [readDialect, setReadDialect] = useState<string>(data.sql_read_dialect ?? '')
+  const dbTypes = useDatabaseTypes()
   useEffect(() => {
     setTargetConn(data.target_connection ?? '')
     setReadDialect(data.sql_read_dialect ?? '')
@@ -492,7 +494,7 @@ export function ProcessorPanel({ nodeId }: { nodeId: string }) {
               <select className="input text-xs" value={readDialect}
                 onChange={(e) => { setReadDialect(e.target.value); if (activeFlowId) updateNodeData(activeFlowId, nodeId, { sql_read_dialect: e.target.value }) }}>
                 <option value="">same as target</option>
-                {['postgresql','mysql','mssql','oracle','snowflake','bigquery','clickhouse','redshift','duckdb'].map((d) =>
+                {[...dbTypes.filter((t) => t.kind === 'sql' && t.sqlglot).map((t) => t.dialect), 'duckdb'].map((d) =>
                   <option key={d} value={d}>{d}</option>)}
               </select>
               <p className="text-xs text-muted mt-1">The dialect you write in — SFS transpiles to the target.</p>

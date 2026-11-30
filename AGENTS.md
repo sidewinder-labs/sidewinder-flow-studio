@@ -39,6 +39,8 @@ the helpers' own signatures and docstrings: edit those, then run
 | `read_iceberg(table, catalog_name=None, **catalog_props)` | Read an Apache Iceberg table into a pandas DataFrame, without a query engine. |
 | `list_files(folder, pattern='*', regex=None)` | List the files in a folder that match a pattern. |
 | `fast_write(df, connection_name, table, mode='append', **kwargs)` | Bulk-load a DataFrame into a table, with the database's own fast loader. |
+| `write_delta(df, path, storage_conn=None, mode='append', replace_where=None, partition_by=None, timestamps='utc')` | Write a Delta Lake table, locally or on a storage connection, in one atomic commit. |
+| `delta_maintenance(path, storage_conn=None, compact=True, vacuum_hours=None, dry_run=False)` | Compact a Delta table's small files, and optionally vacuum old ones. |
 | `get_engine(conn_name)` | A SQLAlchemy engine for one of your saved connections. |
 | `get_storage(conn_name)` | The storage options for an Azure Data Lake connection. |
 | `vars["name"]` | Your global Variables (Meta → Variables), as a dict of strings. |
@@ -168,13 +170,17 @@ fast_write(df, "postgres_local", "public.forex", mode="replace")   # append | re
 fast_write(df, "play_clickhouse", "bi.forex", mode="append")
 ```
 
-Native paths by dialect: **postgresql** → COPY; **clickhouse** → Arrow
+Native paths come from the connection's type (app/connectors): **postgresql** → COPY; **clickhouse** → Arrow
 (`FORMAT ArrowStream`) posted over HTTP in 100k-row chunks, creating a missing
 `MergeTree` table with Nullable columns — feed it from a Polars or DuckDB node
-to keep integer types (pandas widens nullable ints to Float64); **mssql** → pyodbc `fast_executemany`; **mysql / starrocks / doris** →
-driver-batched `executemany`; **oracle** → array binding; **iceberg** →
+to keep integer types (pandas widens nullable ints to Float64); **mssql** → pyodbc `fast_executemany`;
+**mysql** → `LOAD DATA LOCAL INFILE` when the connection has `local_infile=1` and the server allows it
+(any skipped or truncated row fails the load), else driver-batched `executemany`; **starrocks / doris** →
+Stream Load when the connection has `stream_load=1` (and `http_port`, default 8030), else batched
+`executemany`; **oracle** → array binding; **iceberg** →
 pyiceberg file append (needs `iceberg_catalog=` + `catalog_props=` — a Trino
-connection can query Iceberg but cannot bulk-load it). Any other dialect falls
+connection can query Iceberg but cannot bulk-load it); a **storage connection** (Azure Data Lake) →
+a Delta table (see `write_delta` below). Any other SQL type, including one from a connector plugin, falls
 back to a batched `to_sql(method="multi", chunksize=1000)` automatically —
 still better than the row-by-row default.
 
@@ -203,6 +209,15 @@ thousand rows, `fast_write` is the rule, not the exception.
 For upserts/merges, load into a temp/staging table with `fast_write` then run
 the merge SQL via a SQL-engine node or `get_engine(...).begin()` — don't try to
 express upserts through pandas.
+
+**Delta tables: `write_delta(df, path, storage_conn=None, mode, replace_where, partition_by)`**
+(also `fast_write` on a storage connection). Every write is one atomic Delta commit.
+`replace_where` replaces only some slices — `{"dt": days}` or `{("project", "dt"): [(p, d), …]}` —
+in one commit, deleting source-deleted rows too; empty input deletes the slices; every input row must
+fall inside the slices. Safe to retry. An existing table's schema wins: columns are matched by name
+and cast. New tables store timezone-less timestamps as UTC (`timestamps="keep"` to opt out).
+`path` is a local folder, a URI (`abfss://…`), or a path inside the storage connection's default
+container. `delta_maintenance(path, storage_conn, vacuum_hours=…)` compacts small files.
 
 ## Execution model — what agents must not assume
 

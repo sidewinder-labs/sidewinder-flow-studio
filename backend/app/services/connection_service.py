@@ -164,177 +164,47 @@ def encrypt_plaintext_extras(sync_conn) -> int:
     return changed
 
 
+def view(conn: Connection):
+    """The connection as its type's builders see it: plain values, the password
+    and secret options decrypted (CredentialError if they can't be)."""
+    from app.connectors import ConnView
+    return ConnView(host=conn.host, port=conn.port, database=conn.database, username=conn.username,
+                    password=decrypt(conn.password_enc) if conn.password_enc else "",
+                    extras=read_extras(conn))
+
+
+def _db_type(conn: Connection):
+    from app import connectors
+    t = connectors.get(conn.dialect)
+    if t is None:
+        raise ValueError(connectors.missing_message(conn.name, conn.dialect))
+    return t
+
+
 def build_url(conn: Connection) -> str:
-    """
-    Build a SQLAlchemy URL per dialect. Field conventions:
-      snowflake : host=account identifier, database="DB/SCHEMA",
-                  extra_params: warehouse, role
-      bigquery  : host=GCP project, database=dataset,
-                  extra_params: credentials_path (service-account JSON)
-      clickhouse: host, port (8123 http / 8443 https), database,
-                  extra_params: protocol=https for secure endpoints
-      redshift  : host=cluster endpoint, port=5439, database
-      mssql     : extra_params: driver (default "ODBC Driver 18 for SQL Server")
-      oracle    : database field = service name (thin oracledb, no client install)
-      starrocks : MySQL protocol — host=FE host, port=9030, database=db
-      doris     : MySQL protocol — host=FE host, port=9030, database=db
-      trino     : host=coordinator, database="catalog/schema", extras: http_scheme=https
-      databricks: host=workspace host, password=access token,
-                  extras: http_path (required), catalog, schema
-      adls      : NOT a SQL engine — use get_storage(name) in processors instead
-      delta/iceberg : table FORMATS, not DBs — read via a query engine (Trino/
-                  StarRocks/Databricks/Snowflake) OR directly with
-                  read_delta()/read_iceberg() helpers injected in processors
-    Any remaining extra_params keys are appended as query-string options.
-    """
-    from urllib.parse import urlencode, quote_plus
-
-    extras = {k: v for k, v in read_extras(conn).items() if v not in (None, "")}
-    password = decrypt(conn.password_enc) if conn.password_enc else ""
-
-    def userinfo() -> str:
-        if not conn.username:
-            return ""
-        return f"{quote_plus(conn.username)}{':' + quote_plus(password) if password else ''}@"
-
-    def hostinfo(default_port: int | None = None) -> str:
-        port = conn.port or default_port
-        return f"{conn.host}:{port}" if port else (conn.host or "")
-
-    def q(params: dict) -> str:
-        return f"?{urlencode(params)}" if params else ""
-
-    d = conn.dialect
-
-    if d == "adls":
-        # Storage connection — engines don't apply. get_engine() raises a
-        # helpful error; processors use get_storage(name) for abfs:// paths.
-        return f"adls://{conn.host}/{conn.database or ''}"
-
-    if d == "snowflake":
-        # snowflake://user:pass@account/DB/SCHEMA?warehouse=WH&role=R
-        db = (conn.database or "").strip("/")
-        params = {k: extras.pop(k) for k in ("warehouse", "role") if k in extras}
-        params.update(extras)
-        return f"snowflake://{userinfo()}{conn.host}/{db}{q(params)}"
-
-    if d == "bigquery":
-        # bigquery://project/dataset?credentials_path=/path/key.json
-        params = {}
-        if extras.get("credentials_path"):
-            params["credentials_path"] = extras.pop("credentials_path")
-        params.update(extras)
-        ds = f"/{conn.database}" if conn.database else ""
-        return f"bigquery://{conn.host}{ds}{q(params)}"
-
-    if d == "clickhouse":
-        proto = extras.pop("protocol", None)
-        default_port = 8443 if proto == "https" else 8123
-        params = ({"protocol": "https"} if proto == "https" else {})
-        params.update(extras)
-        db = f"/{conn.database}" if conn.database else "/default"
-        return f"clickhouse+http://{userinfo()}{hostinfo(default_port)}{db}{q(params)}"
-
-    if d == "redshift":
-        db = f"/{conn.database}" if conn.database else ""
-        return f"redshift+psycopg2://{userinfo()}{hostinfo(5439)}{db}{q(extras)}"
-
-    if d == "mssql":
-        driver = extras.pop("driver", "ODBC Driver 18 for SQL Server")
-        params = {"driver": driver, "TrustServerCertificate": extras.pop("TrustServerCertificate", "yes")}
-        params.update(extras)
-        db = f"/{conn.database}" if conn.database else ""
-        return f"mssql+pyodbc://{userinfo()}{hostinfo(1433)}{db}{q(params)}"
-
-    if d == "oracle":
-        # thin-mode python-oracledb: service name via query param
-        params = {"service_name": conn.database or ""}
-        params.update(extras)
-        return f"oracle+oracledb://{userinfo()}{hostinfo(1521)}/{q(params)}"
-
-    if d in ("starrocks", "doris"):
-        # Both speak the MySQL wire protocol — no new driver needed.
-        # host=FE host, port=query port (StarRocks 9030, Doris 9030), database=db
-        default_port = 9030
-        db = f"/{conn.database}" if conn.database else ""
-        return f"mysql+pymysql://{userinfo()}{hostinfo(default_port)}{db}{q(extras)}"
-
-    if d == "trino":
-        # trino://user@host:port/catalog/schema
-        # http_scheme / verify / password(→BasicAuthentication) are passed as
-        # connect_args (see get_connect_args), NOT as URL query params — that's
-        # what the trino sqlalchemy dialect expects.
-        db = f"/{conn.database}" if conn.database else ""
-        # Drop connect_arg-bound keys from the query string
-        for k in ("http_scheme", "verify", "auth"):
-            extras.pop(k, None)
-        return f"trino://{userinfo()}{hostinfo(8080)}{db}{q(extras)}"
-
-    if d == "databricks":
-        # databricks://token:<token>@<host>?http_path=/sql/1.0/warehouses/xxx&catalog=..&schema=..
-        # host=workspace host, password=access token, extras: http_path (required), catalog, schema
-        token = password or ""
-        params = {}
-        for k in ("http_path", "catalog", "schema"):
-            if extras.get(k):
-                params[k] = extras.pop(k)
-        params.update(extras)
-        return f"databricks://token:{token}@{conn.host}{q(params)}"
-
-    # Generic fallback (postgresql, mysql, sqlite, druid, …)
-    dialect_map = {
-        "postgresql": "postgresql+psycopg",
-        "mysql": "mysql+pymysql",
-        "sqlite": "sqlite",
-        "druid": "druid",
-    }
-    driver = dialect_map.get(d, d)
-    db = f"/{conn.database}" if conn.database else ""
-    return f"{driver}://{userinfo()}{hostinfo()}{db}{q(extras)}"
+    """The SQLAlchemy URL, from the connection type's url builder (the field
+    conventions per type are in app.connectors.builtin and the editor's hints).
+    For a storage type, a display URL such as adls://account/container."""
+    return _db_type(conn).url(view(conn))
 
 
 def get_storage_options(conn: Connection) -> dict:
-    """ADLS storage options for pandas/duckdb/fsspec abfs:// access.
-    host=storage account name, password=account key (encrypted at rest),
-    database=default container. extra_params may hold sas_token or
-    tenant_id/client_id/client_secret for service-principal auth."""
-    extras: dict = read_extras(conn)
-    opts: dict = {"account_name": conn.host}
-    if conn.password_enc:
-        opts["account_key"] = decrypt(conn.password_enc)
-    for k in ("sas_token", "tenant_id", "client_id", "client_secret"):
-        if extras.get(k):
-            opts[k] = extras[k]
-    return opts
+    """Credentials for fsspec / delta-rs, for a storage connection (ADLS)."""
+    t = _db_type(conn)
+    return t.storage_options(view(conn)) if t.storage_options else {}
 
 
 def get_connect_args(conn: Connection) -> dict:
-    """Per-dialect connect_args that don't belong in the URL. Currently Trino:
-    http_scheme (http/https), verify (TLS cert check), and BasicAuthentication
-    when a username+password are set — mirroring a hand-written create_engine."""
-    extras: dict = read_extras(conn)
-    d = conn.dialect
+    """Options that don't belong in the URL (Trino: http_scheme, verify, auth)."""
+    t = _db_type(conn)
+    return t.connect_args(view(conn)) if t.connect_args else {}
 
-    if d == "trino":
-        args: dict = {}
-        scheme = extras.get("http_scheme")
-        if scheme:
-            args["http_scheme"] = scheme
-        if "verify" in extras:
-            v = str(extras["verify"]).strip().lower()
-            args["verify"] = v not in ("false", "0", "no", "off")
-        # Password auth → BasicAuthentication(user, password)
-        if conn.username and conn.password_enc:
-            try:
-                from trino.auth import BasicAuthentication
-                args["auth"] = BasicAuthentication(conn.username, decrypt(conn.password_enc))
-                # BasicAuth requires https; default the scheme if unset
-                args.setdefault("http_scheme", "https")
-            except Exception:
-                pass
-        return args
 
-    return {}
+def get_write_options(conn: Connection) -> dict:
+    """What the type's fast_write loader needs beyond the URL (StarRocks' HTTP
+    port for Stream Load), or for a storage type its account and container."""
+    t = _db_type(conn)
+    return t.write_options(view(conn)) if t.write_options else {}
 
 
 async def list_connections(db: AsyncSession):
@@ -446,15 +316,24 @@ async def test_connection(conn: Connection) -> dict:
         if ctype["test"] is None:
             return {"ok": False, "error": f"{ctype['label']} connections have no test."}
         work = lambda f=_fields(conn, ctype): _plugin_test(ctype, f)        # noqa: E731
-    elif conn.dialect == "adls":
-        work = lambda o=get_storage_options(conn), d=conn.database or "": _adls_test(o, d)  # noqa: E731
     else:
+        from app import connectors
+        dtype = connectors.get(conn.dialect)
+        if dtype is None:
+            return {"ok": False, "error": connectors.missing_message(conn.name, conn.dialect)}
+        ok, why = dtype.available()
+        if not ok:
+            return {"ok": False, "error": connectors.missing_message(conn.name, conn.dialect)}
         try:
-            url, ca = build_url(conn), get_connect_args(conn)
+            v = view(conn)
+            if dtype.test is not None:
+                work = lambda: dtype.test(v)                                 # noqa: E731
+            else:
+                url, ca = dtype.url(v), (dtype.connect_args(v) if dtype.connect_args else {})
+                work = lambda: _sql_test(url, ca)                            # noqa: E731
         except CredentialError as exc:
             # Report the real cause instead of a 500 from the Test button
             return {"ok": False, "error": f"Connection '{conn.name}': {exc}"}
-        work = lambda: _sql_test(url, ca)                                    # noqa: E731
     try:
         return await asyncio.wait_for(run_in_threadpool(work), TEST_TIMEOUT_S)
     except asyncio.TimeoutError:
@@ -472,16 +351,6 @@ def _plugin_test(ctype: dict, fields: dict) -> dict:
         ok, message = False, f"{type(exc).__name__}: {exc}"
     return {"ok": bool(ok), "error": None if ok else str(message), "message": str(message or "")}
 
-
-def _adls_test(options: dict, path: str) -> dict:
-    try:
-        import adlfs
-        adlfs.AzureBlobFileSystem(**options).ls(path)
-        return {"ok": True, "error": None}
-    except ImportError:
-        return {"ok": False, "error": "Azure Data Lake support (adlfs) isn't installed. It is in the Docker image when SFS_EXTRAS includes adls or all-connectors; the desktop app doesn't include it."}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
 
 
 def _sql_test(url, ca: dict) -> dict:
@@ -573,7 +442,9 @@ def connection_maps(conns) -> dict:
     dialects: dict[str, str] = {}
     cargs: dict[str, dict] = {}
     storage: dict[str, dict] = {}
+    write_opts: dict[str, dict] = {}
     broken: dict[str, str] = {}
+    from app import connectors
     from app.engine.registry import connection_type
     for c in conns:
         dialects[c.name] = c.dialect
@@ -592,21 +463,35 @@ def connection_maps(conns) -> dict:
             urls[c.name] = BROKEN_URL_PREFIX + reason
             broken[c.name] = reason
             continue
+        dtype = connectors.get(c.dialect)
+        if dtype is None or not dtype.available()[0]:
+            # A type this SFS doesn't have (a connector not installed): the
+            # connection is kept, and only a node that uses it fails, saying why.
+            reason = connectors.missing_message(c.name, c.dialect)
+            urls[c.name] = BROKEN_URL_PREFIX + reason
+            broken[c.name] = reason
+            continue
         try:
-            urls[c.name] = build_url(c)
+            v = view(c)
+            urls[c.name] = dtype.url(v) if dtype.url else f"{c.dialect}://{c.host or ''}"
         except Exception as exc:
             reason = f"Connection '{c.name}' is unusable: {exc}"
             urls[c.name] = BROKEN_URL_PREFIX + reason
             broken[c.name] = reason
             continue
         try:
-            cargs[c.name] = get_connect_args(c)
+            cargs[c.name] = dtype.connect_args(v) if dtype.connect_args else {}
         except Exception:
             cargs[c.name] = {}
-        if c.dialect == "adls":
+        try:
+            if dtype.write_options:
+                write_opts[c.name] = dtype.write_options(v)
+        except Exception:
+            write_opts[c.name] = {}
+        if dtype.kind == "storage":
             try:
-                storage[c.name] = get_storage_options(c)
+                storage[c.name] = dtype.storage_options(v)
             except Exception as exc:
                 broken[c.name] = f"Connection '{c.name}' is unusable: {exc}"
     return {"urls": urls, "dialects": dialects, "cargs": cargs,
-            "storage": storage, "broken": broken}
+            "storage": storage, "write_opts": write_opts, "broken": broken}

@@ -24,16 +24,7 @@ async def _build_connection_urls(db: AsyncSession) -> dict[str, str]:
     return (await _maps(db))["urls"]
 
 
-async def _build_connection_cargs(db: AsyncSession) -> dict[str, dict]:
-    return (await _maps(db))["cargs"]
 
-
-async def _build_connection_dialects(db: AsyncSession) -> dict[str, str]:
-    return (await _maps(db))["dialects"]
-
-
-async def _build_storage_options(db: AsyncSession) -> dict[str, dict]:
-    return (await _maps(db))["storage"]
 
 
 class RunRequest(BaseModel):
@@ -55,10 +46,10 @@ async def run_flow(
     # Anything that fails before the background task starts must come back as
     # a readable message — otherwise the UI just sees an opaque 500.
     try:
-        connection_urls = await _build_connection_urls(db)
-        storage_options = await _build_storage_options(db)
-        connection_dialects = await _build_connection_dialects(db)
-        connection_cargs = await _build_connection_cargs(db)
+        maps = await _maps(db)
+        connection_urls, storage_options = maps["urls"], maps["storage"]
+        connection_dialects, connection_cargs = maps["dialects"], maps["cargs"]
+        connection_write_options = maps["write_opts"]
     except Exception as exc:
         raise HTTPException(status_code=500,
                             detail=f"Could not prepare the run: {type(exc).__name__}: {exc}")
@@ -92,6 +83,7 @@ async def run_flow(
                 storage_options=storage_options,
                 connection_dialects=connection_dialects,
                 connection_cargs=connection_cargs,
+                connection_write_options=connection_write_options,
             )
         except Exception as e:
             err = str(e)

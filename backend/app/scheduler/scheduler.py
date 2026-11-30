@@ -103,7 +103,7 @@ async def _run_scheduled(project_id: str, flow_id: str):
         from app.services.connection_service import connection_maps
         _m = connection_maps(conns)
         urls, dialects = _m["urls"], _m["dialects"]
-        storage, cargs = _m["storage"], _m["cargs"]
+        storage, cargs, wopts = _m["storage"], _m["cargs"], _m["write_opts"]
 
     max_attempts = cfg["retries"] + 1
     for attempt in range(1, max_attempts + 1):
@@ -116,7 +116,7 @@ async def _run_scheduled(project_id: str, flow_id: str):
             results = await execute_flow(
                 project_id=project_id, flow=flow, connection_urls=urls,
                 variables={}, storage_options=storage, connection_dialects=dialects,
-                connection_cargs=cargs,
+                connection_cargs=cargs, connection_write_options=wopts,
             )
         except Exception as e:
             err = str(e)

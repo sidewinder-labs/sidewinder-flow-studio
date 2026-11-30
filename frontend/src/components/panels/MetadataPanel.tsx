@@ -6,7 +6,7 @@ import { useStore } from '@/store'
 import { api, type ConnectionBundle } from '@/utils/api'
 import { downloadJson, pickJson } from '@/utils/download'
 import { ConnectionImport } from './ConnectionImport'
-import { useConnectionTypes } from '@/utils/engines'
+import { useConnectionTypes, useDatabaseTypes } from '@/utils/engines'
 import type { ConnectionType } from '@/utils/api'
 import { AgentProvidersPanel } from './AgentProvidersPanel'
 import { SettingsPanel } from './SettingsPanel'
@@ -50,30 +50,6 @@ function RunsPanel() {
   )
 }
 
-const DIALECTS = [
-  'postgresql','mysql','sqlite','mssql','oracle','druid',
-  'snowflake','bigquery','clickhouse','redshift','adls',
-  'starrocks','doris','trino','databricks',
-]
-
-// Per-dialect field hints — host/database mean different things per engine
-const DIALECT_HINTS: Record<string, { host: string; port: string; database: string; extra: string }> = {
-  postgresql: { host: 'localhost',                    port: '5432', database: 'mydb',            extra: '' },
-  mysql:      { host: 'localhost',                    port: '3306', database: 'mydb',            extra: '' },
-  sqlite:     { host: '',                             port: '',     database: '/path/to.db',     extra: '' },
-  mssql:      { host: 'server.domain',                port: '1433', database: 'mydb',            extra: 'driver=ODBC Driver 18 for SQL Server' },
-  oracle:     { host: 'host.domain',                  port: '1521', database: 'SERVICE_NAME',    extra: '' },
-  druid:      { host: 'broker-host',                  port: '8082', database: 'druid/v2/sql',    extra: '' },
-  snowflake:  { host: 'xy12345.eu-central-1 (account)', port: '',   database: 'DB/SCHEMA',       extra: 'warehouse=COMPUTE_WH&role=ANALYST' },
-  bigquery:   { host: 'gcp-project-id',               port: '',     database: 'dataset',         extra: 'credentials_path=/path/service-account.json' },
-  clickhouse: { host: 'ch-host',                      port: '8123', database: 'default',         extra: 'protocol=https (for port 8443)' },
-  redshift:   { host: 'cluster.xxxx.region.redshift.amazonaws.com', port: '5439', database: 'dev', extra: '' },
-  adls:       { host: 'storageaccountname',           port: '',     database: 'container',       extra: 'sas_token=... or client_id/client_secret/tenant_id' },
-  starrocks:  { host: 'fe-host',                       port: '9030', database: 'mydb',            extra: '' },
-  doris:      { host: 'fe-host',                       port: '9030', database: 'mydb',            extra: '' },
-  trino:      { host: 'coordinator-host',              port: '8080', database: 'catalog/schema',  extra: 'http_scheme=https (for TLS)' },
-  databricks: { host: 'dbc-xxxx.cloud.databricks.com', port: '',     database: '',                extra: 'http_path=/sql/1.0/warehouses/xxx&catalog=main&schema=default' },
-}
 
 export function MetadataPanel() {
   const { connections, variables, loadConnections, loadVariables } = useStore()
@@ -88,6 +64,12 @@ export function MetadataPanel() {
   const blankForm = { name:'', dialect:'postgresql', host:'', port:'', database:'', username:'', password:'', extra:'' }
   // Plugin connection types (TM1, Power BI…): fields declared by the plugin
   const connTypes = useConnectionTypes()
+  // Databases and stores from /api/capabilities: only those whose driver this
+  // SFS has are offered; a saved connection of another type stays editable
+  const dbTypes = useDatabaseTypes()
+  const dbType = dbTypes.find((t) => t.dialect === form.dialect)
+  const hints = dbType?.hints ?? {}
+  const offered = dbTypes.filter((t) => t.available || t.dialect === form.dialect)
   const ctype = connTypes.find((t) => t.dialect === form.dialect)
   const [pfields, setPfields] = useState<Record<string, any>>({})
   const [testMsg, setTestMsg] = useState<Record<string, string>>({})
@@ -203,6 +185,12 @@ export function MetadataPanel() {
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium text-slate-200 flex-1 truncate">{c.name}</span>
                 <span className="text-xs font-mono text-muted bg-surface-overlay rounded px-1.5 py-0.5">{c.dialect}</span>
+                {dbTypes.length > 0 && !connTypes.some((t) => t.dialect === c.dialect)
+                  && !dbTypes.some((t) => t.dialect === c.dialect && t.available) && (
+                  <span className="text-[11px] rounded px-1.5 py-0.5 bg-amber-500/15 text-amber-300"
+                    title={dbTypes.find((t) => t.dialect === c.dialect)?.unavailable_reason
+                           ?? 'No connector for this type is installed in this SFS'}>not installed</span>
+                )}
                 <button onClick={() => testConn(c.id)} className="btn-ghost p-1" title="Test">
                   {testRes[c.id] === null ? <div className="w-3 h-3 border border-accent border-t-transparent rounded-full animate-spin" /> :
                    testRes[c.id] === true  ? <Check size={12} className="text-status-ok" /> :
@@ -239,27 +227,31 @@ export function MetadataPanel() {
                   <input className="input" value={form.name} onChange={(e) => setForm({...form,name:e.target.value})} /></div>
                 <div className="col-span-2"><label className="label">Dialect</label>
                   <select className="input" value={form.dialect} onChange={(e) => setForm({...form,dialect:e.target.value})}>
-                    {DIALECTS.map((d) => <option key={d}>{d}</option>)}
+                    {offered.map((t) => <option key={t.dialect} value={t.dialect}>
+                      {t.label}{t.available ? '' : ' (not installed)'}</option>)}
                     {connTypes.length > 0 && <optgroup label="From plugins">
                       {connTypes.map((t) => <option key={t.dialect} value={t.dialect}>{t.label}</option>)}
                     </optgroup>}</select></div>
+                {dbType?.description && (
+                  <div className="col-span-2 text-[11px] text-subtle -mt-1">{dbType.description}</div>
+                )}
                 {ctype ? (
                   <PluginFields ctype={ctype} values={pfields} onChange={setPfields} stored={secrets} />
                 ) : (<>
                 <div><label className="label">Host</label>
-                  <input className="input font-mono" value={form.host} onChange={(e) => setForm({...form,host:e.target.value})} placeholder={DIALECT_HINTS[form.dialect]?.host ?? 'localhost'} /></div>
+                  <input className="input font-mono" value={form.host} onChange={(e) => setForm({...form,host:e.target.value})} placeholder={hints.host ?? 'localhost'} /></div>
                 <div><label className="label">Port</label>
-                  <input className="input font-mono" value={form.port} onChange={(e) => setForm({...form,port:e.target.value})} placeholder={DIALECT_HINTS[form.dialect]?.port ?? ''} /></div>
+                  <input className="input font-mono" value={form.port} onChange={(e) => setForm({...form,port:e.target.value})} placeholder={hints.port ?? ''} /></div>
                 <div><label className="label">Database</label>
-                  <input className="input font-mono" value={form.database} onChange={(e) => setForm({...form,database:e.target.value})} placeholder={DIALECT_HINTS[form.dialect]?.database ?? ''} /></div>
+                  <input className="input font-mono" value={form.database} onChange={(e) => setForm({...form,database:e.target.value})} placeholder={hints.database ?? ''} /></div>
                 <div><label className="label">Username</label>
                   <input className="input font-mono" value={form.username} onChange={(e) => setForm({...form,username:e.target.value})} /></div>
                 <div className="col-span-2"><label className="label">Password</label>
                   <input type="password" className="input" value={form.password} onChange={(e) => setForm({...form,password:e.target.value})}
-                    placeholder={editingId ? 'leave blank to keep current' : (form.dialect === 'adls' ? 'account key' : '')} /></div>
+                    placeholder={editingId ? 'leave blank to keep current' : (hints.password ?? '')} /></div>
                 <div className="col-span-2"><label className="label">Extra options (k=v&k2=v2)</label>
                   <input className="input font-mono text-xs" value={form.extra} onChange={(e) => setForm({...form,extra:e.target.value})}
-                    placeholder={DIALECT_HINTS[form.dialect]?.extra ?? ''} />
+                    placeholder={hints.extra ?? ''} />
                   <div className="text-[11px] text-subtle mt-1">Options named like a secret (token, secret, key, password, credentials…) are
                     encrypted and never shown again.</div>
                   {secrets.length > 0 && (

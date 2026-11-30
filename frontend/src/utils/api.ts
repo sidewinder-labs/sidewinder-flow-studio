@@ -105,6 +105,22 @@ async function req<T>(path: string, opts?: RequestInit): Promise<T> {
 }
 
 /** A kind of connection a plugin adds (TM1, Power BI…), rendered from its fields. */
+/** A database or store SFS can connect to (built in or from a connector plugin). */
+export interface DatabaseType {
+  dialect: string
+  label: string
+  kind: 'sql' | 'storage'
+  description?: string
+  hints: { host?: string; port?: string; database?: string; extra?: string; password?: string }
+  sqlglot?: string | null
+  /** false: this SFS doesn't have its driver; the editor doesn't offer it */
+  available: boolean
+  unavailable_reason?: string
+  fast_read?: string
+  bulk_write?: string
+  source: string
+}
+
 export interface ConnectionType {
   dialect: string
   label: string
@@ -365,6 +381,8 @@ export const api = {
     templates?: { kind: string; name: string; code: string; description: string; source: string }[]
     examples?: { name: string; description: string; source: string }[]
     connection_types?: ConnectionType[]
+    database_types?: DatabaseType[]
+    plugin_api?: string
     helpers?: HelperDoc[]
     snippets?: Snippet[]
     features: Record<string, boolean>

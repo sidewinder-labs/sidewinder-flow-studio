@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.engine.executor import SQLGLOT_DIALECTS
+from app.connectors import sqlglot_dialect
 from app.explore import catalog, drill, live, nodegen, sources
 from app.explore.compiler import CompileError
 from app.services.connection_service import (BROWSER_DEFAULTS, browser_settings, connection_maps,
@@ -86,7 +86,7 @@ async def _engine(db: AsyncSession, name: str | None):
         raise HTTPException(400, maps["broken"][name])
     dialect = maps["dialects"][name]
     eng = live.engine_for(name, maps["urls"][name], maps["cargs"].get(name))
-    return eng, SQLGLOT_DIALECTS.get(dialect, dialect)
+    return eng, sqlglot_dialect(dialect)
 
 
 # A chart sends a query per interaction, and the compiler needs column types.
@@ -117,9 +117,10 @@ async def list_sources(db: AsyncSession = Depends(get_db)):
     out = await run_in_threadpool(sources.list_cached)
     # Names and dialects only — credentials never leave the connection service.
     # Browser settings are non-secret (they export with the connection).
-    from app.engine.registry import connection_type
+    from app import connectors
     out["connections"] = [{"name": c.name, "dialect": c.dialect, "browser": browser_settings(c)}
-                          for c in await list_connections(db) if connection_type(c.dialect) is None]
+                          for c in await list_connections(db)
+                          if (t := connectors.get(c.dialect)) is not None and t.kind == "sql" and t.sqlglot]
     return out
 
 

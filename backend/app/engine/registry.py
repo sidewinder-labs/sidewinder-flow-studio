@@ -297,11 +297,19 @@ def list_engines() -> list[dict]:
     return out
 
 
+# The plugin API's version. The major number changes only on a breaking change
+# to RegistryAPI, the engine and connection-type hooks, or the helpers node
+# code relies on (docs/PLUGINS.md lists what counts); the minor number when
+# something is added. Plugins can check it: api.PLUGIN_API_VERSION >= (2, 1).
+PLUGIN_API_VERSION = (2, 1)
+
+
 class RegistryAPI:
     """The stable surface handed to plugins. Keeping this narrow means plugin
     code doesn't reach into SFS internals that may change."""
     EngineSpec = EngineSpec
     EngineContext = EngineContext
+    PLUGIN_API_VERSION = PLUGIN_API_VERSION
 
     def __init__(self, source: str):
         self._source = source
@@ -345,14 +353,37 @@ class RegistryAPI:
         register_helper(name=name, func=func, category=category, examples=examples,
                         source=self._source)
 
-    def register_connection_type(self, *, dialect: str, label: str, fields: list[dict],
-                                 test: Callable | None = None, description: str = "") -> None:
-        """Add a kind of connection, e.g. dialect="tm1". fields: [{key, label,
-        type, default?, required?, options?, help?}] with type one of string,
-        number, boolean, select, secret. test(fields) -> (ok, message) backs
-        the Test button. Engines read a connection with get_connection(name)."""
-        register_connection_type(dialect=dialect, label=label, fields=fields, test=test,
-                                 description=description, source=self._source)
+    def register_connection_type(self, *, dialect: str, label: str, fields: list[dict] | None = None,
+                                 test: Callable | None = None, description: str = "",
+                                 kind: str = "service", **hooks) -> None:
+        """Add a kind of connection.
+
+        kind="service" (default): a non-SQL system such as TM1, e.g.
+        dialect="tm1". fields: [{key, label, type, default?, required?,
+        options?, help?}] with type one of string, number, boolean, select,
+        secret. test(fields) -> (ok, message) backs the Test button. Engines
+        read a connection with get_connection(name).
+
+        kind="sql" or "storage": a database or a store, edited with the usual
+        host/port/database/user/password fields and extra options. Pass the
+        app.connectors.DatabaseType hooks as keywords: url (required for sql),
+        storage_options (required for storage), connect_args, test, requires,
+        hints, sqlglot, ibis, connectorx, arrow_reader, reader_name,
+        bulk_write, bulk_name, write_options, write_chunk_rows, explore. Every
+        hook is optional beyond those: get_engine, fast_read, fast_write,
+        Explore and pushdown all have baselines (docs/PLUGINS.md)."""
+        if kind == "service":
+            if hooks:
+                raise ValueError(f"Connection type '{dialect}': {', '.join(hooks)} apply to kind='sql' or 'storage'")
+            register_connection_type(dialect=dialect, label=label, fields=fields or [], test=test,
+                                     description=description, source=self._source)
+            return
+        from app import connectors
+        if fields:
+            raise ValueError(f"Connection type '{dialect}': kind='{kind}' uses the standard connection "
+                             "fields; declare hints instead of fields")
+        connectors.register(connectors.DatabaseType(dialect=dialect, label=label, kind=kind, test=test,
+                                                    description=description, source=self._source, **hooks))
 
     @staticmethod
     def get_connection(name: str, dialect: str | None = None) -> dict:

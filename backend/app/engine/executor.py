@@ -33,6 +33,7 @@ from app.engine.registry import (
     EngineSpec, EngineContext, register_engine, get_engine_spec,
 )
 from app.core.ws_manager import ws_manager
+from app.connectors.bulk import _ch_ident, _ch_type, _pg_type, _qident  # noqa: F401 — re-exported
 
 
 # ── DAG utilities ─────────────────────────────────────────────────────────────
@@ -158,10 +159,17 @@ def build_exec_context(
     storage: dict[str, dict] | None = None,
     connect_args: dict[str, dict] | None = None,
     dialects: dict[str, str] | None = None,
+    write_options: dict[str, dict] | None = None,
 ) -> dict:
+    from app import connectors
     storage = storage or {}
     connect_args = connect_args or {}
     dialects = dialects or {}
+    write_options = write_options or {}
+
+    def _kind(conn_name: str) -> str | None:
+        t = connectors.get(dialects.get(conn_name))
+        return t.kind if t else None
 
     def get_engine(conn_name: str):
         """A SQLAlchemy engine for one of your saved connections.
@@ -184,11 +192,12 @@ def build_exec_context(
             raise ValueError(f"Connection '{conn_name}' not found. Available: {list(connections)}")
         if url.startswith(_BROKEN):
             raise ValueError(url[len(_BROKEN):])
-        if url.startswith("adls://"):
+        if _kind(conn_name) == "storage":
             raise ValueError(
-                f"'{conn_name}' is an Azure Data Lake storage connection — it has no SQL engine. "
-                f"Use get_storage('{conn_name}') and read via abfs:// paths, e.g. "
-                f"pd.read_parquet('abfs://container/path.parquet', storage_options=get_storage('{conn_name}'))"
+                f"'{conn_name}' is a storage connection — it has no SQL engine. "
+                f"Use get_storage('{conn_name}') with abfs:// paths, e.g. "
+                f"pd.read_parquet('abfs://container/path.parquet', storage_options=get_storage('{conn_name}')), "
+                f"or read_delta() / fast_write() for Delta tables."
             )
         ca = connect_args.get(conn_name) or {}
         return sa.create_engine(url, connect_args=ca) if ca else sa.create_engine(url)
@@ -230,9 +239,74 @@ def build_exec_context(
             df = read_delta("abfs://lake/sales", storage_conn="lake")
         """
         from deltalake import DeltaTable
-        opts = storage.get(storage_conn) if storage_conn else None
-        dt = DeltaTable(path, storage_options=opts)
+        opts = get_storage(storage_conn) if storage_conn else None
+        dt = DeltaTable(_delta_uri(path, storage_conn), storage_options=opts)
         return dt.to_pandas(**kwargs)
+
+    def _delta_uri(path: str, storage_conn: str | None) -> str:
+        """A path inside a storage connection's default container → its full URI."""
+        if not storage_conn or "://" in path:
+            return path
+        o = write_options.get(storage_conn) or {}
+        if o.get("account") and o.get("container"):
+            return f"abfss://{o['container']}@{o['account']}.dfs.core.windows.net/{path.lstrip('/')}"
+        return path
+
+    def write_delta(df, path: str, storage_conn: str | None = None, mode: str = "append",
+                    replace_where=None, partition_by: list[str] | None = None,
+                    timestamps: str = "utc") -> int:
+        """Write a Delta Lake table, locally or on a storage connection, in one atomic commit.
+
+        Args:
+            df: pandas, Polars (also lazy, streamed), Arrow or a DuckDB relation.
+            path: a local folder, an object-store URI (abfss://, s3://…), or a
+                path inside storage_conn's default container.
+            storage_conn: optional storage connection name, for credentials.
+            mode: "append" (default) or "replace" (the whole table).
+            replace_where: replace only these slices, e.g. {"dt": [d1, d2]} or
+                {("project", "dt"): [("a", d1)]}; rows deleted at the source go too.
+                Empty input deletes the slices. Safe to run again.
+            partition_by: partition columns, used when the table is created.
+            timestamps: "utc" (default) stores timezone-less timestamps as UTC,
+                keeping the clock values; "keep" leaves them timezone-less.
+
+        Returns:
+            int: the number of rows written
+
+        Example:
+            write_delta(df, "gold/loans", "lake", replace_where={"dt": days})
+        """
+        from app.connectors import delta
+        opts = get_storage(storage_conn) if storage_conn else None
+        return delta.write(df, _delta_uri(path, storage_conn), opts, mode=mode, replace_where=replace_where,
+                           partition_by=partition_by, timestamps=timestamps)
+
+    def delta_maintenance(path: str, storage_conn: str | None = None, compact: bool = True,
+                          vacuum_hours: float | None = None, dry_run: bool = False) -> dict:
+        """Compact a Delta table's small files, and optionally vacuum old ones.
+
+        Frequent slice replacements leave many small files; compacting merges
+        them. vacuum_hours deletes files no longer referenced and older than
+        that (time travel before it stops working). delta-rs can't write
+        V-Order: for that, run OPTIMIZE … VORDER in Fabric.
+
+        Args:
+            path: as for write_delta.
+            storage_conn: optional storage connection name.
+            compact: merge small files (default True).
+            vacuum_hours: also delete unreferenced files older than this.
+            dry_run: with vacuum, only count what would be deleted.
+
+        Returns:
+            dict: the metrics delta-rs reports
+
+        Example:
+            delta_maintenance("gold/loans", "lake", vacuum_hours=168)
+        """
+        from app.connectors import delta
+        opts = get_storage(storage_conn) if storage_conn else None
+        return delta.maintenance(_delta_uri(path, storage_conn), opts, compact=compact,
+                                 vacuum_hours=vacuum_hours, dry_run=dry_run)
 
     def read_iceberg(table: str, catalog_name: str | None = None, **catalog_props):
         """Read an Apache Iceberg table into a pandas DataFrame, without a query engine.
@@ -392,8 +466,10 @@ def build_exec_context(
         """Bulk-load a DataFrame into a table, with the database's own fast loader.
 
         PostgreSQL COPY, ClickHouse native insert, SQL Server fast_executemany,
-        MySQL/StarRocks/Doris and Oracle batched inserts, Iceberg via pyiceberg;
-        a batched to_sql for anything else. Far faster than df.to_sql. Accepts
+        MySQL LOAD DATA (with local_infile on), StarRocks/Doris Stream Load
+        (stream_load=1 in the connection's options), Oracle array binding,
+        Iceberg via pyiceberg, Delta on a storage connection (see write_delta);
+        batched inserts for anything else. Far faster than df.to_sql. Accepts
         pandas, Polars (also lazy), Arrow and DuckDB relations. Creates the
         table if it is missing.
 
@@ -404,6 +480,7 @@ def build_exec_context(
         InnoDB, Oracle, SQLite), each load is one, so a failure leaves the table
         as it was. ClickHouse, StarRocks, Doris and Iceberg have none: a failure
         there can leave part of the rows, so load a staging table and swap it in.
+        A Delta write is one atomic commit.
 
         Args:
             df: the data to write.
@@ -412,6 +489,7 @@ def build_exec_context(
             mode: "append" (default) or "replace" (empties the table first).
             recreate: True drops and recreates the table (replace keeps its definition).
             chunk_rows: rows per batch (default 200k PostgreSQL, 100k ClickHouse, 50k others).
+            replace_where: Delta only — replace these slices (see write_delta).
 
         Returns:
             int: the number of rows written
@@ -420,20 +498,11 @@ def build_exec_context(
             fast_write(df, "warehouse", "public.orders", mode="replace")
         """
         dialect = dialects.get(connection_name, "")
-        schema, name = _split_table(table)
-        recreate = bool(kwargs.get("recreate"))
-        # Input is read in batches (see _arrow_batches): a Polars LazyFrame or a
-        # DuckDB relation streams from its source to the database, so memory
-        # stays around one batch however large the load is.
-        default_chunk = {"postgresql": 200_000, "clickhouse": 100_000}.get(dialect, 50_000)
-        chunk = int(kwargs.get("chunk_rows") or os.environ.get("SFS_WRITE_CHUNK_ROWS") or default_chunk)
-
         # ── Iceberg via pyiceberg (direct catalog write) ───────────────────
-        # NOTE: this writes straight to the Iceberg catalog (REST/Hive/Glue),
-        # NOT through a Trino connection. A Trino connection queries Iceberg but
-        # cannot bulk-load it — pass iceberg_catalog=... + catalog_props=... so
-        # pyiceberg can reach the catalog directly. Whole frame: every pyiceberg
-        # write is a snapshot commit, so batching would mean one commit per batch.
+        # Straight to the Iceberg catalog (REST/Hive/Glue), NOT through a Trino
+        # connection, which queries Iceberg but can't bulk-load it. Whole frame:
+        # every pyiceberg write is a snapshot commit, so batching would mean one
+        # commit per batch.
         if dialect == "iceberg" or kwargs.get("iceberg_catalog"):
             if not kwargs.get("iceberg_catalog") and not kwargs.get("catalog_props"):
                 raise ValueError(
@@ -453,169 +522,31 @@ def build_exec_context(
                 tbl.append(arrow_tbl)
             return arrow_tbl.num_rows
 
+        spec = connectors.get(dialect)
+        if spec is None:
+            if connection_name not in connections:
+                raise ValueError(f"Connection '{connection_name}' not found. Available: {list(connections)}")
+            raise ValueError(connectors.missing_message(connection_name, dialect))
+        # ── Storage connection: a Delta table ──────────────────────────────
+        if spec.kind == "storage":
+            return write_delta(df, table, connection_name, mode=mode,
+                               replace_where=kwargs.get("replace_where"), partition_by=kwargs.get("partition_by"),
+                               timestamps=kwargs.get("timestamps", "utc"))
+        if kwargs.get("replace_where") is not None:
+            raise ValueError("replace_where is for Delta tables (a storage connection); "
+                             "for a database, delete the slices first, then append.")
+
+        from app.connectors import bulk
+        schema, name = _split_table(table)
+        # Input is read in batches (see _arrow_batches): a Polars LazyFrame or a
+        # DuckDB relation streams from its source, so memory stays around one batch.
+        chunk = int(kwargs.get("chunk_rows") or os.environ.get("SFS_WRITE_CHUNK_ROWS") or spec.write_chunk_rows)
         arrow_schema, batches = _arrow_batches(df, chunk)
-
-        # ── PostgreSQL: streaming COPY ─────────────────────────────────────
-        # Each batch is turned into CSV and sent to COPY as it arrives. Missing
-        # tables are created from the frame's schema; mode="replace" truncates
-        # (keeping the table definition) unless recreate=True, which drops and
-        # recreates it. One transaction: a failure leaves the table as it was.
-        if dialect == "postgresql":
-            import io
-            import pyarrow.csv as pacsv
-            target = _qident(schema, name)
-            collist = ", ".join(_qident(c) for c in arrow_schema.names)
-
-            eng = get_engine(connection_name)
-            raw = eng.raw_connection()
-            n = 0
-            try:
-                cur = raw.cursor()
-                if recreate:
-                    cur.execute(f"DROP TABLE IF EXISTS {target}")
-                created = False
-                if not _pg_table_exists(cur, schema, name):
-                    if schema:
-                        cur.execute(f"CREATE SCHEMA IF NOT EXISTS {_qident(schema)}")
-                    cols_ddl = ", ".join(
-                        f"{_qident(f.name)} {_pg_type(f.type)}" for f in arrow_schema)
-                    cur.execute(f"CREATE TABLE {target} ({cols_ddl})")
-                    created = True
-                if mode == "replace" and not created:
-                    cur.execute(f"TRUNCATE TABLE {target}")
-
-                opts = pacsv.WriteOptions(include_header=False)
-                # CSV: unquoted empty = NULL, quoted "" = empty string — the
-                # Arrow CSV writer and PostgreSQL agree on this by default.
-                with cur.copy(f"COPY {target} ({collist}) FROM STDIN WITH (FORMAT CSV)") as cp:
-                    for batch in batches:
-                        buf = io.BytesIO()
-                        pacsv.write_csv(batch, buf, write_options=opts)
-                        cp.write(buf.getvalue())
-                        n += batch.num_rows
-                raw.commit()
-            except Exception:
-                raw.rollback()
-                raise
-            finally:
-                raw.close()
-            return n
-
-        # ── ClickHouse: ArrowStream over HTTP, one body per batch ──────────
-        # Works on Arrow directly: going through pandas would turn nullable
-        # integer columns into Float64. pandas can't create ClickHouse tables
-        # (they need an ENGINE), so a missing table is created here.
-        if dialect == "clickhouse":
-            eng = get_engine(connection_name)
-            target = _ch_ident(schema, name)
-            with eng.begin() as c:
-                if recreate:
-                    c.exec_driver_sql(f"DROP TABLE IF EXISTS {target}")
-                exists = c.exec_driver_sql(f"EXISTS TABLE {target}").scalar()
-                if not int(exists or 0):
-                    if schema:
-                        c.exec_driver_sql(f"CREATE DATABASE IF NOT EXISTS {_ch_ident(schema)}")
-                    cols_ddl = ", ".join(f"{_ch_ident(f.name)} {_ch_type(f.type)}" for f in arrow_schema)
-                    c.exec_driver_sql(
-                        f"CREATE TABLE {target} ({cols_ddl}) ENGINE = MergeTree ORDER BY tuple()")
-                elif mode == "replace":
-                    c.exec_driver_sql(f"TRUNCATE TABLE {target}")
-            # SFS connects to ClickHouse over HTTP, where executemany cannot send
-            # row dicts (they arrive as empty values). Post the data columnar
-            # instead: one ArrowStream body per chunk, using the engine's URL.
-            import httpx
-            u = eng.url
-            proto = "https" if u.query.get("protocol") == "https" else "http"
-            base = f"{proto}://{u.host}:{u.port or (8443 if proto == 'https' else 8123)}/"
-            collist = ", ".join(_ch_ident(c) for c in arrow_schema.names)
-            params = {"query": f"INSERT INTO {target} ({collist}) FORMAT ArrowStream",
-                      "database": u.database or "default"}
-            n = 0
-            with httpx.Client(auth=(u.username or "default", u.password or ""), timeout=600) as http:
-                for batch in batches:
-                    sink = pa.BufferOutputStream()
-                    with pa.ipc.new_stream(sink, arrow_schema) as w:
-                        w.write_batch(batch)
-                    r = http.post(base, params=params, content=sink.getvalue().to_pybytes())
-                    if r.status_code != 200:
-                        raise RuntimeError(f"ClickHouse insert into {table} failed: {r.text[:500]}")
-                    n += batch.num_rows
-            return n
-
-        # ── Row-based loaders: batches become pandas only for table creation,
-        # and Python row tuples (None for NULL) one batch at a time. ─────────
-        import itertools
-        first = next(batches, None)
-        first_pd = (first if first is not None else arrow_schema.empty_table()).to_pandas()
-        batches = itertools.chain([first] if first is not None else [], batches)
-
-        def rows_of(batch):
-            return list(zip(*(col.to_pylist() for col in batch.columns)))
-
-        eng = get_engine(connection_name)
-        insp = sa.inspect(eng)
-        if recreate and insp.has_table(name, schema=schema):
-            with eng.begin() as c:
-                c.exec_driver_sql(f"DROP TABLE {table}")
-            insp = sa.inspect(eng)
-        if not insp.has_table(name, schema=schema):
-            first_pd.head(0).to_sql(name, eng, schema=schema, if_exists="fail", index=False)
-
-        def executemany_load(sql: str, setup=None) -> int:
-            if mode == "replace":
-                with eng.begin() as c:
-                    c.exec_driver_sql(f"TRUNCATE TABLE {table}")
-            n = 0
-            raw = eng.raw_connection()
-            try:
-                cur = raw.cursor()
-                if setup:
-                    setup(cur)
-                for batch in batches:
-                    cur.executemany(sql, rows_of(batch))
-                    n += batch.num_rows
-                raw.commit()                     # one transaction for the whole load
-            except Exception:
-                raw.rollback()
-                raise
-            finally:
-                raw.close()
-            return n
-
-        cols = arrow_schema.names
-        # ── SQL Server: pyodbc fast_executemany (single flag → bulk) ───────
-        if dialect == "mssql":
-            def _fast(cur):
-                cur.fast_executemany = True          # the speed switch
-            return executemany_load(
-                f"INSERT INTO {table} ({', '.join(f'[{c}]' for c in cols)}) "
-                f"VALUES ({', '.join(['?'] * len(cols))})", _fast)
-
-        # ── MySQL / MariaDB / StarRocks / Doris: driver-batched executemany ─
-        # pymysql collapses executemany INSERTs into one multi-row insert
-        if dialect in ("mysql", "starrocks", "doris"):
-            return executemany_load(
-                f"INSERT INTO {table} ({', '.join(f'`{c}`' for c in cols)}) "
-                f"VALUES ({', '.join(['%s'] * len(cols))})")
-
-        # ── Oracle: python-oracledb array binding (native bulk insert) ─────
-        if dialect == "oracle":
-            return executemany_load(
-                f"INSERT INTO {table} ({', '.join(chr(34) + c.upper() + chr(34) for c in cols)}) "
-                f"VALUES ({', '.join(f':{i + 1}' for i in range(len(cols)))})")
-
-        # ── Fallback: batched multi-row to_sql (works for any dialect) ─────
-        # replace empties the table with DELETE inside the load's transaction
-        # (DDL such as DROP commits immediately on some drivers, e.g. SQLite).
-        n = 0
-        with eng.begin() as conn:                    # one transaction for the whole load
-            if mode == "replace":
-                conn.exec_driver_sql(f"DELETE FROM {table}")
-            for batch in batches:
-                batch.to_pandas().to_sql(name, conn, schema=schema, if_exists="append", index=False,
-                                         method="multi", chunksize=kwargs.get("chunksize", 1000))
-                n += batch.num_rows
-        return n
+        job = bulk.WriteJob(connection=connection_name, dialect=dialect, table=table, schema=schema, name=name,
+                            mode=mode, recreate=bool(kwargs.get("recreate")), arrow_schema=arrow_schema,
+                            batches=batches, get_engine=lambda: get_engine(connection_name),
+                            options=write_options.get(connection_name) or {}, kwargs=kwargs)
+        return bulk.write(job, spec.bulk_write)
 
     ctx_out = {
         "__builtins__": __builtins__,
@@ -624,6 +555,8 @@ def build_exec_context(
         "get_engine": get_engine,
         "get_storage": get_storage,
         "read_delta": read_delta,
+        "write_delta": write_delta,
+        "delta_maintenance": delta_maintenance,
         "read_iceberg": read_iceberg,
         "list_files": list_files,
         "read_files": read_files,
@@ -723,8 +656,6 @@ def _split_table(table: str) -> tuple[str | None, str]:
     return None, t.strip('"')
 
 
-def _qident(*parts) -> str:
-    return ".".join('"' + p.replace('"', '""') + '"' for p in parts if p)
 
 
 def _frame_kind(df) -> str:
@@ -816,63 +747,12 @@ def _to_pandas(df) -> pd.DataFrame:
     return _to_arrow_table(df).to_pandas()
 
 
-def _pg_type(t) -> str:
-    """Arrow type → PostgreSQL column type for auto-created tables."""
-    import pyarrow.types as at
-    if at.is_dictionary(t):
-        t = t.value_type
-    if at.is_boolean(t):                    return "BOOLEAN"
-    if at.is_int8(t) or at.is_int16(t) or at.is_uint8(t): return "SMALLINT"
-    if at.is_int32(t) or at.is_uint16(t):   return "INTEGER"
-    if at.is_integer(t):                    return "BIGINT"
-    if at.is_float16(t) or at.is_float32(t): return "REAL"
-    if at.is_floating(t):                   return "DOUBLE PRECISION"
-    if at.is_decimal(t):                    return f"NUMERIC({t.precision},{t.scale})"
-    if at.is_date(t):                       return "DATE"
-    if at.is_timestamp(t):
-        return "TIMESTAMPTZ" if t.tz else "TIMESTAMP"
-    if at.is_time(t):                       return "TIME"
-    if at.is_binary(t) or at.is_large_binary(t): return "BYTEA"
-    return "TEXT"
 
 
-def _ch_ident(*parts) -> str:
-    """Backtick-quoted ClickHouse identifier, e.g. `db`.`table`."""
-    return ".".join("`" + p.replace("`", "``") + "`" for p in parts if p)
 
 
-def _ch_type(t) -> str:
-    """Arrow type → ClickHouse column type for auto-created tables (all Nullable)."""
-    import pyarrow.types as at
-    if at.is_dictionary(t):
-        t = t.value_type
-    if at.is_boolean(t):     inner = "Bool"
-    elif at.is_int8(t):      inner = "Int8"
-    elif at.is_int16(t):     inner = "Int16"
-    elif at.is_int32(t):     inner = "Int32"
-    elif at.is_uint8(t):     inner = "UInt8"
-    elif at.is_uint16(t):    inner = "UInt16"
-    elif at.is_uint32(t):    inner = "UInt32"
-    elif at.is_uint64(t):    inner = "UInt64"
-    elif at.is_integer(t):   inner = "Int64"
-    elif at.is_float32(t) or at.is_float16(t): inner = "Float32"
-    elif at.is_floating(t):  inner = "Float64"
-    elif at.is_decimal(t):   inner = f"Decimal({t.precision}, {t.scale})"
-    elif at.is_date(t):      inner = "Date32"
-    elif at.is_timestamp(t):
-        prec = {"s": 0, "ms": 3, "us": 6, "ns": 9}[t.unit]
-        inner = f"DateTime64({prec}, '{t.tz}')" if t.tz else f"DateTime64({prec})"
-    else:                    inner = "String"
-    return f"Nullable({inner})"
 
 
-def _pg_table_exists(cur, schema: str | None, name: str) -> bool:
-    cur.execute(
-        "SELECT 1 FROM information_schema.tables "
-        "WHERE table_schema = %s AND table_name = %s",
-        (schema or "public", name),
-    )
-    return cur.fetchone() is not None
 
 
 # ── Data profiling ────────────────────────────────────────────────────────────
@@ -1064,14 +944,6 @@ def _duckdb_scan(path: str):
         return r.read_all()
 
 
-SQLGLOT_DIALECTS = {
-    "postgresql": "postgres", "mysql": "mysql", "sqlite": "sqlite", "mssql": "tsql",
-    "oracle": "oracle", "druid": "druid", "snowflake": "snowflake", "bigquery": "bigquery",
-    "clickhouse": "clickhouse", "redshift": "redshift",
-    "trino": "trino", "starrocks": "starrocks", "doris": "doris",
-    "databricks": "databricks",
-}
-
 
 def exec_sql_processor(code: str, target_url: str, target_dialect: str, read_dialect: str | None):
     """
@@ -1083,8 +955,9 @@ def exec_sql_processor(code: str, target_url: str, target_dialect: str, read_dia
     import sqlglot
     from sqlglot import exp
 
-    write = SQLGLOT_DIALECTS.get(target_dialect, target_dialect)
-    read  = SQLGLOT_DIALECTS.get(read_dialect, read_dialect) if read_dialect else write
+    from app.connectors import sqlglot_dialect
+    write = sqlglot_dialect(target_dialect)
+    read  = sqlglot_dialect(read_dialect) if read_dialect else write
 
     try:
         statements = sqlglot.parse(code, read=read)
@@ -1114,7 +987,19 @@ def exec_sql_processor(code: str, target_url: str, target_dialect: str, read_dia
     return df_result
 
 
-def exec_ibis_processor(code: str, target_url: str, df_in: pd.DataFrame | None, ctx: dict, imports_code: str) -> pd.DataFrame:
+def ibis_url(target_url: str, dialect: str | None) -> str:
+    """ibis.connect() speaks SQLAlchemy-style URLs, but with the Ibis backend's
+    scheme instead of SQLAlchemy's dialect+driver (postgresql+psycopg → postgres)."""
+    from app import connectors
+    spec = connectors.get(dialect)
+    if spec is None or not spec.ibis:
+        return target_url
+    rest = target_url.split("://", 1)[1] if "://" in target_url else target_url
+    return f"{spec.ibis}://{rest}"
+
+
+def exec_ibis_processor(code: str, target_url: str, df_in: pd.DataFrame | None, ctx: dict, imports_code: str,
+                        dialect: str | None = None) -> pd.DataFrame:
     """
     Ibis pushdown engine: pandas-like Python that compiles to warehouse SQL.
     Injected: `ibis`, `con` (backend for the target connection), `df` (upstream
@@ -1123,13 +1008,7 @@ def exec_ibis_processor(code: str, target_url: str, df_in: pd.DataFrame | None, 
     """
     import ibis
 
-    # ibis.connect() speaks sqlalchemy-style URLs but not driver suffixes
-    url = target_url
-    for a, b in [("postgresql+psycopg", "postgres"), ("mysql+pymysql", "mysql"),
-                 ("mssql+pyodbc", "mssql"), ("redshift+psycopg2", "postgres"),
-                 ("clickhouse+http", "clickhouse"), ("oracle+oracledb", "oracle")]:
-        url = url.replace(a + "://", b + "://")
-    con = ibis.connect(url)
+    con = ibis.connect(ibis_url(target_url, dialect))
 
     local: dict[str, Any] = {**ctx, "ibis": ibis, "con": con}
     if df_in is not None and len(df_in):
@@ -1244,7 +1123,7 @@ def _run_sql(ec: "EngineContext"):
 
 def _run_ibis(ec: "EngineContext"):
     return exec_ibis_processor(ec.code, ec.target_url, ec.df_in,
-                               ec.exec_globals, ec.preamble)
+                               ec.exec_globals, ec.preamble, ec.target_dialect)
 
 
 def _register_builtin_engines() -> None:
@@ -1360,6 +1239,7 @@ async def _execute_flow(
     storage_options: dict[str, dict] | None = None,
     connection_dialects: dict[str, str] | None = None,
     connection_cargs: dict[str, dict] | None = None,
+    connection_write_options: dict[str, dict] | None = None,
 ) -> list[dict]:
     flow_id    = flow["id"]
     nodes      = flow.get("nodes", [])
@@ -1379,7 +1259,8 @@ async def _execute_flow(
         return []
 
     node_map = {n["id"]: n for n in nodes}
-    ctx      = build_exec_context(connection_urls, variables, storage_options, connection_cargs, connection_dialects)
+    ctx      = build_exec_context(connection_urls, variables, storage_options, connection_cargs, connection_dialects,
+                                  connection_write_options)
     results: list[dict] = []
     flow_start = time.perf_counter()
     # Per-branch blocking: a hard stop blocks only its own descendants,

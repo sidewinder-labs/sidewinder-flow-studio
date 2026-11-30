@@ -54,9 +54,12 @@ These are the complete, genuinely useful free product. Nothing here is crippled.
 - ✅ `read_files` / `list_files` — multi-file loading with glob + regex
 - ✅ `read_tables` — multi-table loading
 - ✅ `read_delta` / `read_iceberg` — direct table-format reads
+- ✅ **`write_delta`** — Delta writes in one atomic commit, local or on Azure Data Lake;
+  replace only some slices (`replace_where`); `delta_maintenance` compacts small files
 - ✅ **`fast_write`** — native bulk load (Postgres COPY, ClickHouse native,
-  SQL Server fast_executemany, MySQL/StarRocks/Doris batched, Oracle array
-  bind, Iceberg via pyiceberg; batched to_sql fallback)
+  SQL Server fast_executemany, MySQL LOAD DATA, StarRocks/Doris Stream Load,
+  Oracle array bind, Iceberg via pyiceberg, Delta on storage; batched inserts
+  for any other database, connector plugins included)
 - ✅ Persist & Resume (checkpoint node output to DuckDB or a DB connection)
 
 ### Connectors (all free — breadth is not gated)
@@ -165,8 +168,11 @@ Rows marked *Core (open)* are open-core work that enterprise builds on.
 | **Pushdown-aware profiling** — compute stats in-database, return only the stats | ⬜ | Enterprise | Pairs with catalog + pushdown engines. |
 | **Ibis `create_table` in-DB materialization** — write back same DB with zero round-trip | ⬜ | Core (open) | Small addition to the Ibis engine. |
 | **Power BI partition management** (XMLA/TMDL) | ⬜ | Enterprise | See `sfs-enterprise/XMLA_EVALUATION.md`: list via Fabric getDefinition, change via a TOM CLI. |
-| **StarRocks Stream Load / MySQL LOAD DATA** — best-tier bulk paths | ⬜ | Core (open) | Optimizes the existing `fast_write` dispatcher. |
-| **`fast_read`** (ConnectorX Arrow-native fast source reads) | ⬜ | Core (open) | Symmetric to fast_write. |
+| **StarRocks Stream Load / MySQL LOAD DATA** — best-tier bulk paths | ✅ | Core (open) | v2.1: `fast_write` loaders; Stream Load opt-in per connection. |
+| **`fast_read`** (ConnectorX Arrow-native fast source reads) | ✅ | Core (open) | ConnectorX, ClickHouse Arrow and SQLAlchemy paths; packs add theirs through hooks. |
+| **Connection-type registry** — every database and store described once, with hooks | ✅ | Core (open) | v2.1: `app/connectors`; core types register like plugins (`kind="sql"`/`"storage"`); the step before connector packs. |
+| **Connector packs** — connectors beyond a small core as free plugins, the same on desktop and Docker | ⬜ | Core (open) | Built on the registry; always free. |
+| **Delta write** — `write_delta` / `fast_write` on storage, slice replacement, maintenance | ✅ | Core (open) | v2.1: one atomic commit per write; `replace_where`. |
 | **Resume from failed node** — scheduled retries re-run only what failed | ⬜ | Core (open) | Today a retry re-runs the whole flow; writes must be idempotent. |
 | **Automated tests + CI** | ✅ | Core (open) | pytest suite in `backend/tests`; GitHub Actions runs tests, desktop builds (Windows, Linux) and lock checks. |
 | **Desktop app** (Tauri) — Windows and Linux | ✅ | Core (open) | `desktop/`; frozen backend sidecar, bound to 127.0.0.1. |

@@ -3,7 +3,7 @@
  * the engine list (node cards, the processor panel) or the feature flags.
  */
 import { useEffect, useState } from 'react'
-import { api, type ConnectionType, type HelperDoc, type Snippet } from './api'
+import { api, type ConnectionType, type DatabaseType, type HelperDoc, type Snippet } from './api'
 
 export type EngineInfo = Awaited<ReturnType<typeof api.capabilities>>['engines'][number] & {
   params?: { key: string; label?: string; type?: string; default?: unknown; required?: boolean;
@@ -16,6 +16,7 @@ let cache: EngineInfo[] | null = null
 let features: Record<string, boolean> | null = null
 let help: { helpers: HelperDoc[]; snippets: Snippet[] } | null = null
 let connTypes: ConnectionType[] | null = null
+let dbTypes: DatabaseType[] | null = null
 let pending: Promise<EngineInfo[]> | null = null
 
 export function loadEngines(): Promise<EngineInfo[]> {
@@ -25,6 +26,7 @@ export function loadEngines(): Promise<EngineInfo[]> {
       features = c?.features ?? {}
       help = { helpers: c?.helpers ?? [], snippets: c?.snippets ?? [] }
       connTypes = c?.connection_types ?? []
+      dbTypes = c?.database_types ?? []
       return (cache = (c?.engines ?? []) as EngineInfo[])
     })
     .catch(() => { pending = null; return [] })
@@ -77,6 +79,17 @@ export function useConnectionTypes(): ConnectionType[] {
   useEffect(() => {
     let live = true
     if (!connTypes) loadEngines().then(() => { if (live) setT(connTypes ?? []) })
+    return () => { live = false }
+  }, [])
+  return t
+}
+
+/** Databases and stores this SFS knows (available or not); empty until loaded. */
+export function useDatabaseTypes(): DatabaseType[] {
+  const [t, setT] = useState<DatabaseType[]>(dbTypes ?? [])
+  useEffect(() => {
+    let live = true
+    if (!dbTypes) loadEngines().then(() => { if (live) setT(dbTypes ?? []) })
     return () => { live = false }
   }, [])
   return t
