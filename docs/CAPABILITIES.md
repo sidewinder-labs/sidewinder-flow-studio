@@ -422,11 +422,17 @@ The **Power BI** plugin (in the desktop app and the Docker images) refreshes sem
 **Power BI refresh** node:
 - **Workspace** and **Semantic model** by name or id.
 - **Refresh type**: full, data only, calculate, clear values, automatic. **Commit mode**: transactional or partial batch. Max parallelism and Power BI's own retry count.
-- **Tables and partitions**: a list (`Table` or `Table/Partition`, one per line), or **from upstream columns**: e.g. a node listing the month partitions just loaded. Empty refreshes the whole model.
+- **Tables and partitions**: a list (`Table` or `Table/Partition`, one per line), or **from upstream columns**: e.g. a node listing the month partitions just loaded. Empty refreshes the whole model. Duplicates are sent once.
+- **Table names** are matched against the model's definition, so a table named `📊 Sales` can be given as `Sales` (when exactly one table ends with it). A name that isn't in the model fails before anything is refreshed, listing the tables it has. Reading the definition uses the Fabric API with the same service principal; if that isn't allowed, names are sent as typed.
+- **Apply refresh policy** (on by default, as in Power BI): for incremental-refresh tables. Turn it off to reload **historical partitions** by name, e.g. after a correction to old data. **Effective date** (optional, `YYYY-MM-DD`) sets the date the policy treats as today; it only applies while the policy is applied.
 - **A refresh already running** is waited for first (or fails, if you choose): Power BI queues one refresh and drops the rest, so firing blind loses requests.
 - **Wait for the refresh** (default) polls until it finishes; **Timeout** then cancels it (or leaves it running).
 
-The output has one row per refreshed object (one row for a whole-model refresh): workspace, model, refresh id, **status** (`Completed`, `Failed`, `Cancelled`, `TimedOut`), table, partition, the object's status, start, end, duration and Power BI's messages. A failed refresh is a status, not an error, so connect a **Router** on `status` to alert or retry.
+The output has one row per refreshed object (one row for a whole-model refresh): workspace, model, refresh id, **status** (`Completed`, `Failed`, `Cancelled`, `TimedOut`), table, partition, the object's status, start, end, duration, Power BI's messages, **kind** (`refresh`, or `reframe` for a Direct Lake model; empty when the definition couldn't be read) and **table_requested** (the name as typed, when it differed from the model's). A failed refresh is a status, not an error, so connect a **Router** on `status` to alert or retry.
+
+**Direct Lake models**: a refresh with no tables listed copies no data; it *reframes* the model onto the latest version of its Delta tables. Put the node after the step that writes the lakehouse tables.
+
+**Long refreshes**: the service principal's sign-in renews itself while the node waits, so a refresh with a timeout of several hours doesn't fail halfway.
 
 Enhanced refresh needs the workspace on **Premium, Premium Per User, Fabric or Embedded** capacity; on shared capacity the node fails with a message saying so.
 

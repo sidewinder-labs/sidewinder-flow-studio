@@ -12,8 +12,10 @@ Included in the desktop app and the Docker images (`SFS_PLUGINS` default).
 - Connection type **`powerbi`**: tenant ID, client ID, client secret (secret).
 - **`powerbi_refresh`** (*Power BI refresh*): checks for a refresh already
   running, starts one (type, commit mode, parallelism, retries, tables and
-  partitions from a list or upstream columns), polls it, and returns a status
-  frame with one row per object (`refresh.py`).
+  partitions from a list or upstream columns; refresh policy on or off,
+  effective date), polls it, and returns a status frame with one row per object
+  (`refresh.py`). Table names are resolved against the model definition (Fabric
+  `getDefinition`), which also identifies Direct Lake models (`kind` = reframe).
 
 ## Service principal setup
 

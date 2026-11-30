@@ -3,6 +3,7 @@ name resolution, capacity check, waiting for a refresh already running,
 request bodies, objects from upstream columns, polling, timeout and the
 status frame."""
 import asyncio
+import base64
 import json
 
 import httpx
@@ -20,11 +21,33 @@ FIELDS = {"tenant_id": "t", "client_id": "c", "client_secret": "s"}
 class FakePBI:
     """Workspaces, models and a refresh queue, enough for the refresh flow."""
 
-    def __init__(self, *, dedicated=True, busy_polls=0, run_polls=1, final="Completed"):
+    def __init__(self, *, dedicated=True, busy_polls=0, run_polls=1, final="Completed", definition=None, lro_polls=1):
         self.dedicated, self.busy_polls, self.run_polls, self.final = dedicated, busy_polls, run_polls, final
+        self.definition, self.lro_polls = definition, lro_polls       # None: Fabric API not allowed (404)
         self.posted, self.cancelled, self.calls = [], [], []
 
+    def fabric(self, req: httpx.Request) -> httpx.Response:
+        path = req.url.path.removeprefix("/v1")
+        if self.definition is None:
+            return httpx.Response(404, json={"error": {"code": "NotFound", "message": "not allowed"}})
+        if path == f"/workspaces/{WS}/semanticModels/{DS}/getDefinition" and req.method == "POST":
+            assert req.url.params["format"] == "TMSL"
+            return httpx.Response(202, headers={"Location": "https://api.fabric.microsoft.com/v1/operations/op-1",
+                                                "Retry-After": "1"})
+        if path == "/operations/op-1":
+            if self.lro_polls > 0:
+                self.lro_polls -= 1
+                return httpx.Response(200, json={"status": "Running"})
+            return httpx.Response(200, json={"status": "Succeeded"})
+        if path == "/operations/op-1/result":
+            bim = base64.b64encode(json.dumps({"model": self.definition}).encode()).decode()
+            return httpx.Response(200, json={"definition": {"parts": [
+                {"path": "definition.pbism", "payload": ""}, {"path": "model.bim", "payload": bim}]}})
+        return httpx.Response(404, json={"error": {"code": "NotFound", "message": path}})
+
     def handler(self, req: httpx.Request) -> httpx.Response:
+        if req.url.host == "api.fabric.microsoft.com":
+            return self.fabric(req)
         path, q = req.url.path.removeprefix("/v1.0/myorg"), dict(req.url.params)
         self.calls.append((req.method, path))
         assert req.headers["Authorization"] == "Bearer TOKEN"
@@ -82,7 +105,8 @@ def test_full_refresh_resolves_names_and_returns_a_status_frame():
     assert row["workspace"] == "Finance" and row["model"] == "Sales" and row["duration_s"] == 150.0
     assert row["message"] == "done"
     assert list(df.columns) == ["workspace", "model", "refresh_id", "status", "table", "partition",
-                                "object_status", "start", "end", "duration_s", "message"]
+                                "object_status", "start", "end", "duration_s", "message", "kind", "table_requested"]
+    assert row["kind"] is None                                 # definition not readable: kind unknown
 
 
 def test_ids_work_as_well_as_names():
@@ -202,3 +226,85 @@ def test_registered_and_runs_in_a_flow(tmp_path, monkeypatch):
     out = load_frame("p", "r")
     assert out["status"].tolist() == ["Completed"] and out["partition"].tolist() == ["Sales-2026-10"]
     assert fake.posted[0]["objects"] == [{"table": "Sales", "partition": "Sales-2026-10"}]
+
+
+# ── 2.0.2: token renewal, refresh policy, table names, Direct Lake ───────────
+
+IMPORT = {"tables": [{"name": "\U0001F4CA Sales", "refreshPolicy": {"incrementalGranularity": "Day"},
+                      "partitions": [{"name": "2026", "mode": "import"}]},
+                     {"name": "Customers", "partitions": [{"name": "Customers", "mode": "import"}]}]}
+DIRECT_LAKE = {"tables": [{"name": "Loans", "partitions": [{"name": "Loans", "mode": "directLake"}]}]}
+
+
+def test_a_token_is_asked_for_on_every_request_so_it_renews(monkeypatch):
+    """MSAL caches the token and renews it before expiry; the client must not
+    keep the first token for a refresh polled past an hour."""
+    import msal
+    issued = []
+
+    class App:
+        made = 0
+
+        def __init__(self, *a, **k):
+            App.made += 1
+
+        def acquire_token_for_client(self, scopes):
+            issued.append(scopes[0])
+            return {"access_token": "TOKEN"}
+    monkeypatch.setattr(msal, "ConfidentialClientApplication", App)
+    fake = FakePBI(run_polls=3)
+    c = pbi.Client(FIELDS, http=httpx.Client(transport=httpx.MockTransport(fake.handler)))
+    refresh.run(c, workspace="Finance", model="Sales", sleep=lambda s: None, poll_seconds=0)
+    assert App.made == 1
+    assert issued.count(pbi.SCOPE) == len(fake.calls) > 4      # one per Power BI request, polls included
+    assert issued.count(pbi.FABRIC_SCOPE) == 1                 # the definition request (refused here)
+
+
+def test_historical_partitions_need_the_refresh_policy_off():
+    fake = FakePBI()
+    go(fake, objects=[{"table": "Sales", "partition": "2023"}], apply_refresh_policy=False)
+    assert fake.posted[0]["applyRefreshPolicy"] is False and "effectiveDate" not in fake.posted[0]
+    fake2 = FakePBI()
+    go(fake2, effective_date="2026-06-30")
+    assert fake2.posted[0]["effectiveDate"] == "2026-06-30" and "applyRefreshPolicy" not in fake2.posted[0]
+    assert "effectiveDate" not in refresh.request_body(apply_refresh_policy=False, effective_date="2026-06-30")
+    with pytest.raises(pbi.PowerBIError, match="isn't a date"):
+        refresh.request_body(effective_date="30/06/2026")
+
+
+def test_duplicates_are_sent_once():
+    assert refresh.parse_objects("Sales/2026\nSales/2026\nSales\n") == [
+        {"table": "Sales", "partition": "2026"}, {"table": "Sales"}]
+
+
+def test_table_names_with_an_icon_prefix_resolve_from_the_definition():
+    fake = FakePBI(definition=IMPORT)
+    df, sleeps = go(fake, objects=[{"table": "Sales", "partition": "2026"}, {"table": "Customers"}])
+    assert fake.posted[0]["objects"] == [{"table": "\U0001F4CA Sales", "partition": "2026"}, {"table": "Customers"}]
+    assert df["table"].tolist() == ["\U0001F4CA Sales", "Customers"]
+    assert df["table_requested"].iloc[0] == "Sales" and pd.isna(df["table_requested"].iloc[1])
+    assert set(df["kind"]) == {"refresh"}
+    assert sleeps[0] == 1.0                                    # the definition's Retry-After
+
+
+def test_unknown_or_ambiguous_tables_fail_before_refreshing():
+    with pytest.raises(pbi.PowerBIError, match="isn't in the model. It has: Customers"):
+        go(FakePBI(definition=IMPORT), objects=[{"table": "Orders"}])
+    two = {"tables": [{"name": "A Sales"}, {"name": "B Sales"}]}
+    fake = FakePBI(definition=two)
+    with pytest.raises(pbi.PowerBIError, match="several tables"):
+        go(fake, objects=[{"table": "Sales"}])
+    assert fake.posted == []
+
+
+def test_a_direct_lake_model_is_reframed():
+    fake = FakePBI(definition=DIRECT_LAKE)
+    df, _ = go(fake)
+    assert df.iloc[0]["kind"] == "reframe" and df.iloc[0]["status"] == "Completed"
+    assert "objects" not in fake.posted[0]
+
+
+def test_without_the_definition_names_go_as_typed():
+    fake = FakePBI()                                           # Fabric API refuses: 404
+    go(fake, objects=[{"table": "Sales"}])
+    assert fake.posted[0]["objects"] == [{"table": "Sales"}]

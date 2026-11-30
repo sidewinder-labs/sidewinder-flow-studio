@@ -29,6 +29,10 @@ PARAMS = (
                  {"value": "partialBatch", "label": "Partial batch — commit as objects finish"}]},
     {"key": "max_parallelism", "label": "Max parallelism", "type": "number", "help": "Default: Power BI's (10)."},
     {"key": "retry_count", "label": "Retries inside Power BI", "type": "number", "default": 0},
+    {"key": "apply_refresh_policy", "label": "Apply refresh policy", "type": "boolean", "default": True,
+     "help": "Incremental-refresh tables. Turn off to reload historical partitions by name."},
+    {"key": "effective_date", "label": "Effective date (optional)", "type": "string",
+     "help": "YYYY-MM-DD: the date the refresh policy treats as today. Only while the policy is applied."},
     {"key": "if_busy", "label": "If a refresh is already running", "type": "select", "default": "wait",
      "options": [{"value": "wait", "label": "Wait for it, then refresh"}, {"value": "fail", "label": "Fail"}]},
     {"key": "wait", "label": "Wait for the refresh to finish", "type": "boolean", "default": True},
@@ -51,7 +55,9 @@ def run_refresh(ec):
                commit_mode=p.get("commit_mode") or "transactional", max_parallelism=p.get("max_parallelism"),
                retry_count=p.get("retry_count") or 0, wait=p.get("wait", True) is not False,
                timeout_minutes=p.get("timeout_minutes") or 60, if_busy=p.get("if_busy") or "wait",
-               on_timeout=p.get("on_timeout") or "cancel")
+               on_timeout=p.get("on_timeout") or "cancel",
+               apply_refresh_policy=p.get("apply_refresh_policy", True) is not False,
+               effective_date=(p.get("effective_date") or "").strip() or None)
 
 
 def register(api):
@@ -68,4 +74,5 @@ def register(api):
         run=run_refresh, input_mode="pandas", output_mode="pandas", language="python", tier="free",
         requires=("msal", "httpx"), params=PARAMS,
         hint="# Fill the fields above. Output: one row per refreshed object with a status column\n"
-             "# (Completed, Failed, Cancelled, TimedOut) — connect a Router to branch on it."))
+             "# (Completed, Failed, Cancelled, TimedOut) — connect a Router to branch on it.\n"
+             "# A Direct Lake model with no tables listed is reframed (kind = reframe)."))
