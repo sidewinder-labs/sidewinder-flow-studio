@@ -2,9 +2,8 @@ import { useCallback, useMemo, useEffect, useState, useRef } from 'react'
 import {
   ReactFlow, Background, Controls, MiniMap, BackgroundVariant,
   addEdge, useNodesState, useEdgesState, useReactFlow, ReactFlowProvider,
-  type Connection, type Node, type Edge, type NodeChange, type EdgeChange,
+  type Connection, type Node, type Edge, type OnNodesChange, type OnEdgesChange,
 } from '@xyflow/react'
-import '@xyflow/react/dist/style.css'
 
 import { TriggerNode }   from '@/components/nodes/TriggerNode'
 import { ProcessorNode } from '@/components/nodes/ProcessorNode'
@@ -115,7 +114,7 @@ function CanvasInner({ flowId }: CanvasInnerProps) {
   }, [setNodes, setEdges])
 
   // Persist canvas on every RF change (move, delete, select, etc.)
-  const handleNodesChange = useCallback((changes: NodeChange[]) => {
+  const handleNodesChange = useCallback<OnNodesChange>((changes) => {
     onNodesChange(changes)
     setTimeout(() => {
       setNodes((current) => {
@@ -125,7 +124,7 @@ function CanvasInner({ flowId }: CanvasInnerProps) {
     }, 0)
   }, [onNodesChange, flowId, updateFlowCanvas, setNodes])
 
-  const handleEdgesChange = useCallback((changes: EdgeChange[]) => {
+  const handleEdgesChange = useCallback<OnEdgesChange>((changes) => {
     onEdgesChange(changes)
     setTimeout(() => {
       setEdges((current) => {
@@ -211,7 +210,7 @@ function CanvasInner({ flowId }: CanvasInnerProps) {
         fitView
         deleteKeyCode="Delete"
         proOptions={{ hideAttribution: true }}
-        colorMode={theme}
+        forceColorMode={theme}
         className="bg-canvas-bg"
       >
         <Background variant={BackgroundVariant.Dots} gap={28} size={1} />

@@ -1,4 +1,9 @@
+/* Cascade order: React Flow 13 ships its styles in @layer xyflow. They go
+   after Tailwind's reset (else margin: 0 wins over React Flow's panel
+   margins) and before the utilities, so classes still override them. */
+@layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
 /* The theme (colours as CSS variables, flipped per theme) stays in JS. */
 @config "../tailwind.config.js";
 
