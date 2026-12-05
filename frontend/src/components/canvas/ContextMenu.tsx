@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Play, Copy, Trash2, Eye, OctagonX, Radio, Settings2, SplitSquareVertical, DatabaseZap, RotateCcw, Eraser } from 'lucide-react'
 import { useStore } from '@/store'
+import { api } from '@/utils/api'
 
 interface ContextMenuProps {
   nodeId: string
@@ -145,7 +146,6 @@ export function ContextMenu({ nodeId, nodeType, x, y, onClose }: ContextMenuProp
                 icon={<Eraser size={13} />}
                 label="Flush persisted data"
                 onClick={async () => {
-                  const { api } = await import('@/utils/api')
                   const tname = persist.table_name || (currentNode?.data?.label ?? '')
                   await api.execute.flushPersist(tname, persist.target ?? 'local')
                   if (activeFlowId) updateNodeData(activeFlowId, nodeId, {
