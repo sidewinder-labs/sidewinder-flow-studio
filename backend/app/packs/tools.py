@@ -64,8 +64,13 @@ def _plugin_meta(src: Path) -> dict:
     if len(eps) != 1:
         raise PackError(f"{src.name}: a pack needs exactly one sfs.plugins entry point, found {len(eps)}")
     (pid, register), = eps.items()
+    sfs = tomllib.loads((src / "pyproject.toml").read_text()).get("tool", {}).get("sfs", {})
     return {"id": pid, "register": register, "name": proj["name"], "version": proj["version"],
-            "description": proj.get("description", "")}
+            "description": proj.get("description", ""),
+            # [tool.sfs] in the plugin's pyproject: what the catalog and the app need to know
+            "category": sfs.get("category"), "requires_api": sfs.get("requires_api"),
+            "provides": {"connection_types": list(sfs.get("connection_types") or [])}
+                        if sfs.get("connection_types") else None}
 
 
 def _remove_dist(site: Path, dist_info: Path) -> None:
@@ -138,7 +143,8 @@ def build(src: Path, out: Path, *, bundled_file: Path, platform: str, sfs_versio
             "id": meta["id"], "name": meta["name"], "version": meta["version"], "edition": edition,
             "description": meta["description"], "sfs_min": sfs_version, "sfs_max": sfs_max or sfs_version,
             "platform": platform, "python_abi": abi, "register": meta["register"], "dependencies": deps,
-            "sha256": tree_sha256(site), **({"licence_feature": licence_feature} if licence_feature else {})})
+            "sha256": tree_sha256(site), **({"licence_feature": licence_feature} if licence_feature else {}),
+            **{k: meta[k] for k in ("category", "provides", "requires_api") if meta.get(k)}})
         raw = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
         (work / "pack" / "manifest.json").write_bytes(raw)
         if key:
@@ -240,7 +246,8 @@ def catalog(packs: list[Path], *, previous: dict | None, key: Path, kid: str, ge
             if "signature.json" not in zf.namelist():
                 raise PackError(f"{z} is not signed")
         p = by_id.setdefault(m["id"], {"id": m["id"], "versions": []})
-        p.update(name=m["name"], description=m.get("description", ""), edition=m["edition"])
+        p.update(name=m["name"], description=m.get("description", ""), edition=m["edition"],
+                 **{k: m[k] for k in ("category", "provides") if m.get(k)})
         if m.get("licence_feature"):
             p["licence_feature"] = m["licence_feature"]
         v = next((x for x in p["versions"] if x["version"] == m["version"]), None)
@@ -248,6 +255,8 @@ def catalog(packs: list[Path], *, previous: dict | None, key: Path, kid: str, ge
             v = {"version": m["version"], "sfs_min": m["sfs_min"], "sfs_max": m["sfs_max"], "packs": []}
             p["versions"].append(v)
         v["sfs_min"], v["sfs_max"] = m["sfs_min"], m["sfs_max"]
+        if m.get("requires_api"):
+            v["requires_api"] = m["requires_api"]
         v["packs"] = [x for x in v["packs"] if x["platform"] != m["platform"]] + [{
             "platform": m["platform"], "python_abi": m["python_abi"], "sha256": file_sha256(z),
             "size": Path(z).stat().st_size, "path": f"packs/{m['id']}/{m['version']}/{m['platform']}.zip"}]

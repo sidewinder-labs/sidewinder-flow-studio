@@ -384,6 +384,16 @@ eng = get_engine("Prod Postgres")                                              #
 
 **Export and import connections** (Meta → Connections → *Export connections*): one file with each connection's name, dialect, host, port, database, username, non-secret options and Explore browser settings, plus your variables. It never holds a password or a secret option. Importing on another machine creates each connection marked **needs credentials** (a node using it fails with that message, not a login error) until you edit it and enter what it lacks. A name that already exists can be skipped, overwritten (the password and secret options stored here are kept), or imported under a new name.
 
+**Microsoft OneLake (Fabric Lakehouse)** comes from the **OneLake connector** plugin (in the Docker images; on the desktop app, install it from the Plugins menu). The connection's fields are the **workspace** and **lakehouse** (names or ids), the service principal's **client ID** and **client secret**, and `tenant_id=…` in the options. The service principal must be a member of the workspace, with the tenant setting *Service principals can use Fabric APIs* on. Paths are relative to the lakehouse, and a bare name is a Delta table under `Tables/`:
+
+```python
+write_delta(df, "loans", "Fabric lake", replace_where={"dt": days})   # Tables/loans, one atomic commit
+df = read_delta("loans", "Fabric lake")
+fast_write(df, "Fabric lake", "loans")                                 # the same as write_delta
+```
+
+Writes go straight to OneLake, so a Direct Lake semantic model sees them after a **Power BI refresh** node with no tables listed (a reframe). delta-rs can't write V-Order: for that, run `OPTIMIZE … VORDER` in a Fabric notebook.
+
 **Azure Data Lake is storage, not SQL** — use `get_storage()`:
 ```python
 opts = get_storage("Prod ADLS")

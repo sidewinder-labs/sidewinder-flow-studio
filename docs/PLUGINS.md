@@ -556,7 +556,9 @@ sandbox what flows do.
 The **Plugins** menu installs plugins from the Sidewinder Labs catalog, on the
 desktop app (which has no pip) and on Docker (without rebuilding the image).
 Only packs signed by Sidewinder Labs install; they are offered only in versions
-built and tested for the running SFS version and platform.
+built and tested for the running SFS version and platform. The menu has a
+search and a category filter (connectors, engines, integrations), and the
+connection editor's **Find more connectors…** opens it on connectors.
 
 ### Pack format
 
@@ -565,7 +567,8 @@ A pack is a zip:
 ```
 manifest.json    {"id", "name", "version", "edition": "community"|"enterprise", "description",
                   "sfs_min", "sfs_max", "platform", "python_abi", "register": "module:function",
-                  "dependencies": [{"name", "version"}], "sha256", "licence_feature"?}
+                  "dependencies": [{"name", "version"}], "sha256", "licence_feature"?,
+                  "category"?, "provides"?, "requires_api"?}
 signature.json   {"kid", "signature"}: Ed25519 over the exact bytes of manifest.json
 site/            the plugin package and its own dependencies, importable as-is
 ```
@@ -580,6 +583,28 @@ site/            the plugin package and its own dependencies, importable as-is
 - `id` is the plugin's `sfs.plugins` entry point name. A pack with the id of a
   bundled plugin and a newer version replaces it; first runs stay offline with
   the bundled one.
+- `category` (`connector`, `engine` or `integration`) and `provides`
+  (`{"connection_types": ["onelake"]}`) let the catalog say which pack brings a
+  connection type: a connection whose type isn't installed offers to install it.
+- `requires_api` (e.g. `">=2.1,<3"`) is the plugin API range the pack needs.
+  When present, it replaces `sfs_max`: the pack keeps fitting later SFS
+  releases until the plugin API's major version changes, so it isn't rebuilt
+  for every release. `sfs_max` stays in the manifest for SFS versions before
+  2.2, which don't read `requires_api`.
+
+A plugin declares these in its `pyproject.toml`, and the pack builder copies
+them into the manifest:
+
+```toml
+[tool.sfs]
+category = "connector"
+connection_types = ["onelake"]
+requires_api = ">=2.1,<3"
+```
+
+`plugins/sfs-plugin-connector-onelake` is the reference connector pack: a
+storage connection type with `hints` (field labels and hidden fields for the
+editor), `storage_options`, `write_options` and a `test`.
 
 **The rule that prevents breakage: a pack never contains a distribution the
 app provides** (NumPy, pandas, PyArrow…), it uses the app's. Each app build

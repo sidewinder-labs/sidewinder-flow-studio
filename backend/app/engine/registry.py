@@ -437,6 +437,13 @@ def load_plugins() -> list[dict]:
                                 "version": version(ep)} for ep in eps)
         return _LOADED_PLUGINS
 
+    # Servers: packs from SFS_PACKS_DIR / SFS_INSTALL_PACKS first (app/packs/auto.py)
+    try:
+        from app.packs import auto
+        auto.run(APP_VERSION)
+    except Exception as exc:                     # never stops startup
+        log.error("Automatic pack install failed: %s", exc)
+
     # A pack with a bundled plugin's id and a newer version loads instead of it.
     try:
         replaced = packs.load_all(lambda source: RegistryAPI(source=source), APP_VERSION,

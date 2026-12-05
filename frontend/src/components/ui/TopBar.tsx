@@ -6,7 +6,7 @@ import { bundleName, downloadJson, pickJson } from '@/utils/download'
 import { AboutDialog } from './AboutDialog'
 import { DeleteDialog } from './DeleteDialog'
 import { ImportDialog } from './ImportDialog'
-import { PluginsDialog } from '@/components/plugins/PluginsDialog'
+import { OPEN_PLUGINS, PluginsDialog, type PluginsFilter } from '@/components/plugins/PluginsDialog'
 import { openHelp } from '@/components/help/HelpPanel'
 
 export function TopBar() {
@@ -23,6 +23,13 @@ export function TopBar() {
   const [showProjects, setShowProjects] = useState(false)
   const [showAbout, setShowAbout] = useState(false)
   const [showPlugins, setShowPlugins] = useState(false)
+  const [pluginsFilter, setPluginsFilter] = useState<PluginsFilter | undefined>()
+  // Other parts of the app (the connection editor) open the menu with a filter
+  useEffect(() => {
+    const open = (e: Event) => { setPluginsFilter((e as CustomEvent<PluginsFilter>).detail); setShowPlugins(true) }
+    window.addEventListener(OPEN_PLUGINS, open)
+    return () => window.removeEventListener(OPEN_PLUGINS, open)
+  }, [])
   const [newName, setNewName] = useState('')
   // Per-flow inline rename state: flowId → editing name
   const [editingFlowId, setEditingFlowId] = useState<string | null>(null)
@@ -189,7 +196,7 @@ export function TopBar() {
       </div>
 
       {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
-      {showPlugins && <PluginsDialog onClose={() => setShowPlugins(false)} />}
+      {showPlugins && <PluginsDialog initial={pluginsFilter} onClose={() => { setShowPlugins(false); setPluginsFilter(undefined) }} />}
       {deleting && (
         <DeleteDialog
           {...deleting}

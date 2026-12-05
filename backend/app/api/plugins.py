@@ -33,6 +33,14 @@ def _view(sfs_version: str, *, catalog_error: str | None = None) -> dict:
     have = {p["id"]: p["version"] for p in installed} | {b["name"]: b.get("version") or "0" for b in bundled
                                                           if b["name"] not in {p["id"] for p in installed}}
     available = [o for o in offers if o["versions"] and o["id"] not in have]
+    # Which pack brings each connection type, so a connection whose type is
+    # missing can say what to install (and the editor can offer more types)
+    connector_for = {}
+    for o in [*offers, *installed]:
+        if o.get("versions", [True]) and (o.get("provides") or {}).get("connection_types"):
+            for d in o["provides"]["connection_types"]:
+                connector_for.setdefault(d, {"id": o["id"], "name": o.get("name") or o["id"],
+                                             "installed": o["id"] in have})
     updates = [o | {"installed": have[o["id"]]} for o in offers
                if o["versions"] and o["id"] in have and version_tuple(o["versions"][0]) > version_tuple(have[o["id"]])]
     return {
@@ -40,7 +48,7 @@ def _view(sfs_version: str, *, catalog_error: str | None = None) -> dict:
         "safe_mode": store.safe_mode(), "restart_needed": list(_restart_needed),
         "bundled": [{"id": b["name"], "version": b.get("version"), "loaded": b.get("loaded"), "error": b.get("error")}
                     for b in bundled],
-        "installed": installed, "available": available, "updates": updates,
+        "installed": installed, "available": available, "updates": updates, "connector_for": connector_for,
         "catalog": {"url": catalog.url(), "generated_at": (cat or {}).get("generated_at"), "error": catalog_error},
         "licence": catalog.licence_summary(),
         "can_restart": install_type() in ("docker", "desktop"),  # see app.core.restart

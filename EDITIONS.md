@@ -67,6 +67,7 @@ These are the complete, genuinely useful free product. Nothing here is crippled.
 - ✅ Snowflake, BigQuery, Redshift, ClickHouse
 - ✅ StarRocks, Doris, Trino, Databricks
 - ✅ Azure Data Lake (storage, via `get_storage`)
+- ✅ Microsoft OneLake / Fabric Lakehouse (connector pack: Delta read and write)
 - ✅ Delta & Iceberg (table formats — via engine or direct helpers)
 - ✅ Connection management: create / edit / delete / test, Fernet-encrypted
   credentials, dialect-aware URL building, Trino auth/verify connect_args
@@ -171,7 +172,8 @@ Rows marked *Core (open)* are open-core work that enterprise builds on.
 | **StarRocks Stream Load / MySQL LOAD DATA** — best-tier bulk paths | ✅ | Core (open) | v2.1: `fast_write` loaders; Stream Load opt-in per connection. |
 | **`fast_read`** (ConnectorX Arrow-native fast source reads) | ✅ | Core (open) | ConnectorX, ClickHouse Arrow and SQLAlchemy paths; packs add theirs through hooks. |
 | **Connection-type registry** — every database and store described once, with hooks | ✅ | Core (open) | v2.1: `app/connectors`; core types register like plugins (`kind="sql"`/`"storage"`); the step before connector packs. |
-| **Connector packs** — connectors beyond a small core as free plugins, the same on desktop and Docker | ⬜ | Core (open) | Built on the registry; always free. |
+| **Connector packs** — connectors as free plugins, the same on desktop and Docker | 🟡 | Core (open) | v2.2: pack `category`/`provides`/`requires_api`, install prompts for missing types, `SFS_INSTALL_PACKS`/`SFS_PACKS_DIR`; OneLake is the first. Moving the existing connectors out is next. Always free. |
+| **Microsoft OneLake** (Fabric Lakehouse) — Delta tables, read and write | ✅ | Core (open) | v2.2, as a connector pack (`sfs-plugin-connector-onelake`). |
 | **Delta write** — `write_delta` / `fast_write` on storage, slice replacement, maintenance | ✅ | Core (open) | v2.1: one atomic commit per write; `replace_where`. |
 | **Resume from failed node** — scheduled retries re-run only what failed | ⬜ | Core (open) | Today a retry re-runs the whole flow; writes must be idempotent. |
 | **Automated tests + CI** | ✅ | Core (open) | pytest suite in `backend/tests`; GitHub Actions runs tests, desktop builds (Windows, Linux) and lock checks. |

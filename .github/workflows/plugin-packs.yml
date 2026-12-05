@@ -26,7 +26,7 @@ on:
         required: true
       plugins:
         description: "Plugins, by short name"
-        default: "curvefit,tm1,powerbi"
+        default: "curvefit,tm1,powerbi,connector-onelake"
 
 permissions:
   contents: read
@@ -80,7 +80,7 @@ jobs:
         shell: bash
         run: |
           for z in dist/*/*/*.zip; do
-            id=$(python -c "import json,zipfile,sys;print(json.loads(zipfile.ZipFile(sys.argv[1]).read('manifest.json'))['register'].split('.')[0].removeprefix('sfs_plugin_'))" "$z")
+            id=$(python -c "import json,zipfile,sys;print(json.loads(zipfile.ZipFile(sys.argv[1]).read('manifest.json'))['register'].split('.')[0].removeprefix('sfs_plugin_').replace('_', '-'))" "$z")
             rm -rf unpacked && mkdir unpacked && python -m zipfile -e "$z" unpacked
             (cd "src/plugins/sfs-plugin-$id" && PYTHONPATH="$GITHUB_WORKSPACE/unpacked/site" python -m pytest -q) || exit 1
           done

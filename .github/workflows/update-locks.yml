@@ -37,7 +37,7 @@ jobs:
       - name: Tests on the new versions
         if: steps.changed.outputs.any == 'yes'
         run: |
-          python -m pip install -c locks/requirements.lock "./backend[dev,pushdown,fastread,deltalake]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi
+          python -m pip install -c locks/requirements.lock "./backend[dev,pushdown,fastread,deltalake]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi ./plugins/sfs-plugin-connector-onelake
           python scripts/check_lock.py
           (cd backend && python -m pytest -q)
           for p in curvefit tm1 powerbi; do (cd plugins/sfs-plugin-$p && python -m pytest -q) || exit 1; done

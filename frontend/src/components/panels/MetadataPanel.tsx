@@ -1,12 +1,13 @@
 import { LibraryManager } from '@/components/library/LibraryManager'
 import { Modal } from '@/components/library/parts'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Plus, Trash2, Check, X, TestTube2, Pencil, Download, Upload, KeyRound } from 'lucide-react'
 import { useStore } from '@/store'
 import { api, type ConnectionBundle } from '@/utils/api'
 import { downloadJson, pickJson } from '@/utils/download'
 import { ConnectionImport } from './ConnectionImport'
 import { useConnectionTypes, useDatabaseTypes } from '@/utils/engines'
+import { openPlugins } from '@/components/plugins/PluginsDialog'
 import type { ConnectionType } from '@/utils/api'
 import { AgentProvidersPanel } from './AgentProvidersPanel'
 import { SettingsPanel } from './SettingsPanel'
@@ -69,6 +70,16 @@ export function MetadataPanel() {
   const dbTypes = useDatabaseTypes()
   const dbType = dbTypes.find((t) => t.dialect === form.dialect)
   const hints = dbType?.hints ?? {}
+  const label = (f: 'host' | 'port' | 'database' | 'username' | 'password', fallback: string) => hints.labels?.[f] ?? fallback
+  const shown = (f: string) => !(hints.hide ?? []).includes(f)
+  // Which pack brings a connection type this SFS lacks (from the Plugins catalog)
+  const [connectorFor, setConnectorFor] = useState<Record<string, { id: string; name: string; installed: boolean }>>({})
+  const missing = connections.some((c) => dbTypes.length > 0 && !connTypes.some((t) => t.dialect === c.dialect)
+                                          && !dbTypes.some((t) => t.dialect === c.dialect && t.available))
+  useEffect(() => {
+    if (!missing) return
+    api.plugins.get().then((v) => setConnectorFor(v.connector_for ?? {})).catch(() => {})
+  }, [missing])
   const offered = dbTypes.filter((t) => t.available || t.dialect === form.dialect)
   const ctype = connTypes.find((t) => t.dialect === form.dialect)
   const [pfields, setPfields] = useState<Record<string, any>>({})
@@ -191,6 +202,14 @@ export function MetadataPanel() {
                     title={dbTypes.find((t) => t.dialect === c.dialect)?.unavailable_reason
                            ?? 'No connector for this type is installed in this SFS'}>not installed</span>
                 )}
+                {connectorFor[c.dialect] && !dbTypes.some((t) => t.dialect === c.dialect && t.available) && (
+                  <button className="text-[11px] rounded px-1.5 py-0.5 bg-accent/15 text-accent"
+                    onClick={() => openPlugins({ tab: connectorFor[c.dialect].installed ? 'installed' : 'available',
+                                                 query: connectorFor[c.dialect].id })}
+                    title={connectorFor[c.dialect].installed ? 'Installed: restart SFS to load it' : 'Open it in the Plugins menu'}>
+                    {connectorFor[c.dialect].installed ? 'Restart to load ' : 'Install '}{connectorFor[c.dialect].name}
+                  </button>
+                )}
                 <button onClick={() => testConn(c.id)} className="btn-ghost p-1" title="Test">
                   {testRes[c.id] === null ? <div className="w-3 h-3 border border-accent border-t-transparent rounded-full animate-spin" /> :
                    testRes[c.id] === true  ? <Check size={12} className="text-status-ok" /> :
@@ -235,18 +254,25 @@ export function MetadataPanel() {
                 {dbType?.description && (
                   <div className="col-span-2 text-[11px] text-subtle -mt-1">{dbType.description}</div>
                 )}
+                {!editingId && (
+                  <button type="button" className="col-span-2 text-left text-[11px] text-accent hover:underline -mt-1"
+                    onClick={() => openPlugins({ tab: 'available', category: 'connector' })}>
+                    Find more connectors…
+                  </button>
+                )}
                 {ctype ? (
                   <PluginFields ctype={ctype} values={pfields} onChange={setPfields} stored={secrets} />
                 ) : (<>
-                <div><label className="label">Host</label>
-                  <input className="input font-mono" value={form.host} onChange={(e) => setForm({...form,host:e.target.value})} placeholder={hints.host ?? 'localhost'} /></div>
-                <div><label className="label">Port</label>
-                  <input className="input font-mono" value={form.port} onChange={(e) => setForm({...form,port:e.target.value})} placeholder={hints.port ?? ''} /></div>
-                <div><label className="label">Database</label>
-                  <input className="input font-mono" value={form.database} onChange={(e) => setForm({...form,database:e.target.value})} placeholder={hints.database ?? ''} /></div>
-                <div><label className="label">Username</label>
-                  <input className="input font-mono" value={form.username} onChange={(e) => setForm({...form,username:e.target.value})} /></div>
-                <div className="col-span-2"><label className="label">Password</label>
+                {shown('host') && <div><label className="label">{label('host', 'Host')}</label>
+                  <input className="input font-mono" value={form.host} onChange={(e) => setForm({...form,host:e.target.value})} placeholder={hints.host ?? 'localhost'} /></div>}
+                {shown('port') && <div><label className="label">{label('port', 'Port')}</label>
+                  <input className="input font-mono" value={form.port} onChange={(e) => setForm({...form,port:e.target.value})} placeholder={hints.port ?? ''} /></div>}
+                {shown('database') && <div><label className="label">{label('database', 'Database')}</label>
+                  <input className="input font-mono" value={form.database} onChange={(e) => setForm({...form,database:e.target.value})} placeholder={hints.database ?? ''} /></div>}
+                {shown('username') && <div><label className="label">{label('username', 'Username')}</label>
+                  <input className="input font-mono" value={form.username} onChange={(e) => setForm({...form,username:e.target.value})}
+                    placeholder={hints.username ?? ''} /></div>}
+                <div className="col-span-2"><label className="label">{label('password', 'Password')}</label>
                   <input type="password" className="input" value={form.password} onChange={(e) => setForm({...form,password:e.target.value})}
                     placeholder={editingId ? 'leave blank to keep current' : (hints.password ?? '')} /></div>
                 <div className="col-span-2"><label className="label">Extra options (k=v&k2=v2)</label>

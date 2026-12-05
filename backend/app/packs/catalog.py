@@ -94,7 +94,8 @@ def offers(cat: dict | None, sfs_version: str, *, platform=None, abi=None) -> li
                                        sfs_version, platform=platform, abi=abi):
                 fits.append(v["version"])
         fits.sort(key=version_tuple, reverse=True)
-        out.append({k: p.get(k) for k in ("id", "name", "description", "edition", "licence_feature")} | {"versions": fits})
+        out.append({k: p.get(k) for k in ("id", "name", "description", "edition", "licence_feature",
+                                          "category", "provides")} | {"versions": fits})
     return out
 
 

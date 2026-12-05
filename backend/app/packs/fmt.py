@@ -5,7 +5,10 @@ A pack is a zip:
 
     manifest.json    id, name, version, edition, description, sfs_min, sfs_max,
                      platform (flavour-os-arch, e.g. desktop-windows-x64), python_abi, register ("module:function"),
-                     dependencies [{name, version}], sha256 (of site/), licence_feature?
+                     dependencies [{name, version}], sha256 (of site/), licence_feature?,
+                     category? (connector | engine | integration), provides? {"connection_types": [...]},
+                     requires_api? (e.g. ">=2.1,<3": the plugin API range; when present it
+                     replaces sfs_max, so the pack keeps fitting later SFS releases)
     signature.json   {"kid": "...", "signature": base64}: Ed25519 over the exact
                      bytes of manifest.json
     site/            the plugin package and its own dependencies, importable as-is
@@ -28,6 +31,7 @@ import sys
 from pathlib import Path
 
 EDITIONS = ("community", "enterprise")
+CATEGORIES = ("connector", "engine", "integration")
 REQUIRED = ("id", "name", "version", "edition", "sfs_min", "sfs_max", "platform", "python_abi", "register", "sha256")
 
 
@@ -70,9 +74,40 @@ def compatible(manifest: dict, sfs_version: str, *, platform: str | None = None,
     v = version_tuple(sfs_version)
     if v < version_tuple(manifest["sfs_min"]):
         return f"needs SFS {manifest['sfs_min']} or newer"
+    if manifest.get("requires_api"):
+        have = plugin_api()
+        if not api_fits(manifest["requires_api"], have):
+            return f"needs plugin API {manifest['requires_api']}, this SFS has {'.'.join(map(str, have))}"
+        return None
     if v > version_tuple(manifest["sfs_max"]) and not _same_prefix(sfs_version, manifest["sfs_max"]):
         return f"supports SFS up to {manifest['sfs_max']}"
     return None
+
+
+def plugin_api() -> tuple:
+    try:
+        from app.engine.registry import PLUGIN_API_VERSION
+        return tuple(PLUGIN_API_VERSION)
+    except ImportError:                           # SFS before 2.1
+        return (2, 0)
+
+
+_API_SPEC = re.compile(r"\s*(>=|<=|==|>|<)\s*(\d+(?:\.\d+)?)\s*")
+
+
+def api_fits(spec: str, api: tuple) -> bool:
+    """'>=2.1,<3' against (2, 1). Raises PackError on a malformed spec."""
+    api = tuple(api) + (0,) * (2 - len(api))
+    ok = True
+    for part in str(spec).split(","):
+        m = _API_SPEC.fullmatch(part)
+        if not m:
+            raise PackError(f"requires_api '{spec}' isn't like '>=2.1,<3'")
+        op, ver = m.groups()
+        want = tuple(int(x) for x in ver.split(".")) + (0,)
+        want = want[:2]
+        ok &= {">=": api >= want, "<=": api <= want, "==": api == want, ">": api > want, "<": api < want}[op]
+    return ok
 
 
 def _same_prefix(v: str, max_: str) -> bool:
@@ -140,6 +175,10 @@ def check_manifest(m: dict) -> dict:
         raise PackError(f"bad plugin id '{m['id']}'")
     if ":" not in m["register"]:
         raise PackError("its register entry must read module:function")
+    if m.get("category") and m["category"] not in CATEGORIES:
+        raise PackError(f"unknown category '{m['category']}'")
+    if m.get("requires_api"):
+        api_fits(m["requires_api"], (2, 0))                     # a malformed spec is refused
     return m
 
 

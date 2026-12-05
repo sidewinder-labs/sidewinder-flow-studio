@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=75.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sfs-plugin-connector-onelake"
+version = "0.1.0"
+description = "Microsoft Fabric OneLake (Lakehouse) for Sidewinder Flow Studio — read and write Delta tables"
+requires-python = ">=3.11"
+license = { text = "AGPL-3.0-or-later" }
+dependencies = ["adlfs>=2024.7", "deltalake>=0.19"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pandas>=2.2"]
+
+[project.entry-points."sfs.plugins"]
+connector-onelake = "sfs_plugin_connector_onelake.plugin:register"
+
+# What the catalog and SFS read: a connector, the connection types it brings,
+# and the plugin API it needs (it keeps fitting SFS releases within that range)
+[tool.sfs]
+category = "connector"
+connection_types = ["onelake"]
+requires_api = ">=2.1,<3"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["sfs_plugin_connector_onelake*"]

@@ -49,7 +49,7 @@ def env(tmp_path, monkeypatch):
     importlib.invalidate_caches()
 
 
-def plugin_src(root: Path, *, pid="packtest", version="0.1.0", body=None, dep=True):
+def plugin_src(root: Path, *, pid="packtest", version="0.1.0", body=None, dep=True, tool_sfs=""):
     """A tiny plugin: one engine; depends on pandas (the app has it) and on a
     small local library (it doesn't)."""
     src = root / f"src-{pid}-{version}"
@@ -68,7 +68,7 @@ def plugin_src(root: Path, *, pid="packtest", version="0.1.0", body=None, dep=Tr
         '[build-system]\nrequires=["setuptools"]\nbuild-backend="setuptools.build_meta"\n'
         f'[project]\nname="sfs-{pid}"\nversion="{version}"\ndescription="Test pack {version}"\ndependencies=[{",".join(deps)}]\n'
         f'[project.entry-points."sfs.plugins"]\n{pid}="sfs_{pid}.plugin:register"\n'
-        f'[tool.setuptools]\npackages=["sfs_{pid}"]\n')
+        f'[tool.setuptools]\npackages=["sfs_{pid}"]\n' + (f"[tool.sfs]\n{tool_sfs}\n" if tool_sfs else ""))
     (mod / "__init__.py").write_text("")
     (mod / "plugin.py").write_text(body or (
         "from sfs_packtest_dep import VALUE\n"
@@ -350,3 +350,60 @@ def test_plugins_api(env, monkeypatch):
     assert c.put("/api/plugins/licence", json={"text": "hello"}).status_code == 400
     assert c.post("/api/plugins/packtest/remove").json()["installed"] == []
     assert c.post("/api/plugins/restart").status_code == 400                   # a source install can't restart itself
+
+
+# ── connector packs (2.2): category, provides, plugin API range ─────────────
+
+CONNECTOR = 'category = "connector"\nconnection_types = ["packdb"]\nrequires_api = ">=2.1,<3"'
+
+
+def test_a_connector_pack_declares_what_it_provides_and_fits_later_releases(env):
+    from app.packs.fmt import check_manifest
+    z = build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR, dep=False), sfs="2.1")
+    m = json.loads(zipfile.ZipFile(z).read("manifest.json"))
+    assert m["category"] == "connector" and m["provides"] == {"connection_types": ["packdb"]}
+    assert m["requires_api"] == ">=2.1,<3" and m["sfs_max"] == "2.1"          # older SFS still read sfs_max
+    plain = build(env, plugin_src(env["tmp"] / "p", pid="packplain", dep=False), sfs="2.1")
+    cat = catalog.accept(signed(env, [z, plain]))
+    by = {o["id"]: o for o in catalog.offers(cat, "2.9.0")}
+    assert by["packtest"]["versions"] == ["0.1.0"] and by["packtest"]["category"] == "connector"
+    assert by["packtest"]["provides"] == {"connection_types": ["packdb"]}
+    assert by["packplain"]["versions"] == []                                  # pinned to SFS 2.1 by sfs_max
+    with pytest.raises(PackError, match="requires_api"):
+        check_manifest({**m, "requires_api": "2.1+"})
+
+
+def test_a_pack_needing_a_newer_plugin_api_is_refused(env, monkeypatch):
+    z = build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR.replace(">=2.1,<3", ">=2.5"), dep=False), sfs="2.1")
+    with pytest.raises(PackError, match="needs plugin API >=2.5, this SFS has 2.1"):
+        store.install_zip(z, "2.2.0")
+
+
+def test_servers_install_packs_from_a_folder_and_the_catalog(env, monkeypatch):
+    from app.packs import auto
+    folder = env["tmp"] / "packs"
+    folder.mkdir()
+    z = build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR, dep=False), sfs="2.1")
+    (folder / "connector.zip").write_bytes(z.read_bytes())
+    (folder / "notes.zip").write_bytes(b"not a zip")
+    assert auto.from_folder(folder, "2.2.0") == ["packtest 0.1.0"]
+    assert auto.from_folder(folder, "2.2.0") == []                            # already installed: nothing to do
+    newer = build(env, plugin_src(env["tmp"] / "n", version="0.2.0", tool_sfs=CONNECTOR, dep=False), sfs="2.1")
+    doc = signed(env, [z, newer])
+    client, _ = mock_server(env, [newer])
+    catalog_client = httpx.Client(transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, json=doc) if req.url.path.endswith("/catalog.json")
+        else client.get(str(req.url))))
+    assert auto.from_catalog(["packtest", "nosuch"], "2.2.0", http=catalog_client) == ["packtest 0.2.0"]
+    assert {p["id"]: p["version"] for p in store.installed()} == {"packtest": "0.2.0"}
+    assert auto.from_catalog(["packtest"], "2.2.0", http=catalog_client) == []       # up to date
+
+
+def test_the_plugins_view_says_which_pack_brings_a_connection_type(env):
+    from app.api import plugins as plugins_api
+    z = build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR, dep=False), sfs="2.1")
+    catalog.accept(signed(env, [z]))
+    v = plugins_api._view("2.2.0")
+    assert v["connector_for"]["packdb"] == {"id": "packtest", "name": "sfs-packtest", "installed": False}
+    store.install_zip(z, "2.2.0")
+    assert plugins_api._view("2.2.0")["connector_for"]["packdb"]["installed"] is True

@@ -286,6 +286,12 @@ def build_exec_context(
         if not storage_conn or "://" in path:
             return path
         o = write_options.get(storage_conn) or {}
+        if o.get("base_uri"):                           # e.g. a OneLake lakehouse root
+            rel = path.strip("/")
+            folder = o.get("default_folder")
+            if folder and rel.split("/", 1)[0] not in ("Tables", "Files"):
+                rel = f"{folder}/{rel}"
+            return f"{o['base_uri'].rstrip('/')}/{rel}"
         if o.get("account") and o.get("container"):
             return f"abfss://{o['container']}@{o['account']}.dfs.core.windows.net/{path.lstrip('/')}"
         return path

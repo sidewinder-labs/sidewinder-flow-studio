@@ -111,7 +111,11 @@ export interface DatabaseType {
   label: string
   kind: 'sql' | 'storage'
   description?: string
-  hints: { host?: string; port?: string; database?: string; extra?: string; password?: string }
+  hints: { host?: string; port?: string; database?: string; extra?: string; password?: string; username?: string
+           /** field labels a type renames, e.g. OneLake: host → "Workspace" */
+           labels?: { host?: string; port?: string; database?: string; username?: string; password?: string }
+           /** standard fields the type doesn't use, e.g. ["port"] */
+           hide?: string[] }
   sqlglot?: string | null
   /** false: this SFS doesn't have its driver; the editor doesn't offer it */
   available: boolean
@@ -135,15 +139,20 @@ export interface ConnectionType {
 
 // ── Plugins menu ─────────────────────────────────────────────────────────────
 
+export type PluginCategory = 'connector' | 'engine' | 'integration'
 export interface PluginOffer { id: string; name?: string; description?: string; edition?: 'community' | 'enterprise'
-  licence_feature?: string; versions: string[]; installed?: string }
+  licence_feature?: string; versions: string[]; installed?: string
+  category?: PluginCategory | null; provides?: { connection_types?: string[] } | null }
 export interface InstalledPack { id: string; name?: string; version: string; edition?: string; description?: string
-  enabled: boolean; error?: string | null; notice?: string | null; previous?: string | null; loaded: boolean }
+  enabled: boolean; error?: string | null; notice?: string | null; previous?: string | null; loaded: boolean
+  category?: PluginCategory | null; provides?: { connection_types?: string[] } | null }
 export interface PluginsView {
   sfs_version: string; platform: string; python_abi: string; install: string
   safe_mode: boolean; restart_needed: string[]; can_restart: boolean
   bundled: { id: string; version?: string; loaded?: boolean; error?: string | null }[]
   installed: InstalledPack[]; available: PluginOffer[]; updates: PluginOffer[]
+  /** Which pack brings each connection type (from the catalog and installed packs) */
+  connector_for?: Record<string, { id: string; name: string; installed: boolean }>
   catalog: { url: string; generated_at?: string | null; error?: string | null }
   licence: { licensee?: string; expires?: string | null; features?: string[]; evaluation?: boolean
              verified?: boolean; expired?: boolean; error?: string } | null

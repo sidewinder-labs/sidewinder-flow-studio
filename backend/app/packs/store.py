@@ -204,7 +204,8 @@ def installed() -> list[dict]:
             m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             m = {"id": pid, "name": pid, "version": st.get("version")}
-        out.append({**{k: m.get(k) for k in ("id", "name", "version", "edition", "description", "sfs_min", "sfs_max")},
+        out.append({**{k: m.get(k) for k in ("id", "name", "version", "edition", "description", "sfs_min", "sfs_max",
+                                             "category", "provides", "requires_api")},
                     "enabled": bool(st.get("enabled")), "error": st.get("error"), "notice": st.get("notice"),
                     "previous": st.get("previous"), "loaded": pid in LOADED})
     return out

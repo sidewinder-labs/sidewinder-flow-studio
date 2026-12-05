@@ -29,7 +29,7 @@ RUN pip install --no-cache-dir -c /opt/sfs-lock/requirements.lock ".${SFS_EXTRAS
 
 # Plugins from plugins/, by short name (sfs-plugin-<name>), comma-separated.
 # Override with --build-arg SFS_PLUGINS=curvefit,sklearn (or SFS_PLUGINS= for none).
-ARG SFS_PLUGINS=curvefit,tm1,powerbi
+ARG SFS_PLUGINS=curvefit,tm1,powerbi,connector-onelake
 COPY plugins/ /opt/sfs-plugins/
 RUN for p in $(echo "$SFS_PLUGINS" | tr ',' ' '); do \
       pip install --no-cache-dir -c /opt/sfs-lock/requirements.lock "/opt/sfs-plugins/sfs-plugin-$p" || exit 1; \

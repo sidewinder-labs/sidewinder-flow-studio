@@ -164,7 +164,16 @@ Deployment settings stay in the environment, because SFS needs them to start: da
 
 ## Plugins
 
-Plugins add engines, connection types, chart templates and examples. More come from the **Plugins** menu (puzzle icon, top bar): official, signed packs from the Sidewinder Labs catalog that install on the desktop app and on Docker without rebuilding anything. The rest of this section is about building plugins into a Docker image yourself. **Curve fitting**, **IBM Planning Analytics (TM1)** and **Power BI refresh** are included in the desktop app and the Docker images.
+Plugins add engines, connection types, chart templates and examples. More come from the **Plugins** menu (puzzle icon, top bar): official, signed packs from the Sidewinder Labs catalog that install on the desktop app and on Docker without rebuilding anything. The rest of this section is about building plugins into a Docker image yourself. **Curve fitting**, **IBM Planning Analytics (TM1)** and **Power BI refresh** are included in the desktop app and the Docker images; **Microsoft OneLake** in the Docker images (on the desktop app, from the Plugins menu).
+
+**Packs without clicks (Docker).** Two variables install packs at every start, kept in the data volume so they survive image upgrades:
+
+```bash
+SFS_INSTALL_PACKS=connector-onelake     # from the catalog; each start updates to the newest that fits this SFS
+SFS_PACKS_DIR=/data/packs               # signed pack files in a folder, for servers without internet
+```
+
+Every pack gets the same signature, platform and version checks as one installed from the Plugins menu. A pack that can't be installed is logged and skipped; the connections and nodes that need it say what's missing.
 
 **In Docker**, the image installs the plugins named in `SFS_PLUGINS`, by short name (`sfs-plugin-<name>`). Add one in `.env` and rebuild the backend:
 

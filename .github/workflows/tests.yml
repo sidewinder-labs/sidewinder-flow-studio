@@ -39,7 +39,7 @@ jobs:
 
       # The versions the Docker images and the desktop app ship (locks/requirements.lock)
       - name: Install the backend and the bundled plugins
-        run: python -m pip install -c locks/requirements.lock "./backend[dev,pushdown,fastread,deltalake]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi
+        run: python -m pip install -c locks/requirements.lock "./backend[dev,pushdown,fastread,deltalake]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi ./plugins/sfs-plugin-connector-onelake
 
       # The lock checks need to run once, on the shipped version
       - name: Installed packages match the lock
@@ -59,9 +59,9 @@ jobs:
         working-directory: backend
         run: python -m pytest -q
 
-      - name: Plugin tests (curve fitting, TM1, Power BI)
+      - name: Plugin tests (curve fitting, TM1, Power BI, OneLake)
         run: |
-          for p in curvefit tm1 powerbi; do (cd plugins/sfs-plugin-$p && python -m pytest -q) || exit 1; done
+          for p in curvefit tm1 powerbi connector-onelake; do (cd plugins/sfs-plugin-$p && python -m pytest -q) || exit 1; done
 
   frontend:
     name: Frontend (typecheck and build)

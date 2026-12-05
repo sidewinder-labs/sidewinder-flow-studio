@@ -6,7 +6,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         SFS_EXTRAS: "${SFS_EXTRAS-all-connectors,pushdown}"   # see .env.docker
-        SFS_PLUGINS: "${SFS_PLUGINS-curvefit,tm1,powerbi}"                 # see .env.docker
+        SFS_PLUGINS: "${SFS_PLUGINS-curvefit,tm1,powerbi,connector-onelake}"   # see .env.docker
     container_name: flow-studio-backend
     restart: unless-stopped
     environment:
@@ -27,6 +27,10 @@ services:
       # off; only do that behind a proxy that does its own sign-in.
       SFS_PASSWORD: "${SFS_PASSWORD:-}"
       SFS_AUTH: "${SFS_AUTH:-password}"
+      # Plugin packs installed at startup (see .env.docker): from the catalog,
+      # and/or from signed pack files in a folder (offline servers)
+      SFS_INSTALL_PACKS: "${SFS_INSTALL_PACKS:-}"
+      SFS_PACKS_DIR: "${SFS_PACKS_DIR:-}"
     volumes:
       - flow_data:/data                    # persists projects, cache, DB
     # Makes host.docker.internal resolve to the host machine on Linux

@@ -6,10 +6,27 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { BadgeCheck, Download, KeyRound, Power, RefreshCw, RotateCcw, ShieldAlert, Trash2, Upload } from 'lucide-react'
-import { api, type InstalledPack, type PluginOffer, type PluginsView } from '@/utils/api'
+import { api, type InstalledPack, type PluginCategory, type PluginOffer, type PluginsView } from '@/utils/api'
 import { Modal, errText } from '@/components/library/parts'
 
 type Tab = 'available' | 'installed' | 'updates'
+
+/** Open the Plugins menu from anywhere, e.g. the connection editor's
+ *  "Find more connectors…": openPlugins({ tab: 'available', category: 'connector' }) */
+export interface PluginsFilter { tab?: Tab; category?: PluginCategory | ''; query?: string }
+export const OPEN_PLUGINS = 'sfs:open-plugins'
+export function openPlugins(f: PluginsFilter = {}) {
+  window.dispatchEvent(new CustomEvent<PluginsFilter>(OPEN_PLUGINS, { detail: f }))
+}
+const CATEGORY_LABEL: Record<PluginCategory, string> = { connector: 'Connectors', engine: 'Engines', integration: 'Integrations' }
+
+function matches(o: { id: string; name?: string; description?: string; category?: string | null;
+                      provides?: { connection_types?: string[] } | null }, category: string, query: string) {
+  if (category && (o.category ?? '') !== category) return false
+  const q = query.trim().toLowerCase()
+  if (!q) return true
+  return [o.id, o.name, o.description, ...(o.provides?.connection_types ?? [])].some((s) => s?.toLowerCase().includes(q))
+}
 
 function Edition({ e }: { e?: string }) {
   return e === 'enterprise'
@@ -24,9 +41,11 @@ const Official = () => (
   </span>
 )
 
-export function PluginsDialog({ onClose }: { onClose: () => void }) {
+export function PluginsDialog({ onClose, initial }: { onClose: () => void; initial?: PluginsFilter }) {
   const [v, setV] = useState<PluginsView | null>(null)
-  const [tab, setTab] = useState<Tab>('installed')
+  const [tab, setTab] = useState<Tab>(initial?.tab ?? 'installed')
+  const [category, setCategory] = useState<PluginCategory | ''>(initial?.category ?? '')
+  const [query, setQuery] = useState(initial?.query ?? '')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [licenceText, setLicenceText] = useState('')
@@ -62,8 +81,12 @@ export function PluginsDialog({ onClose }: { onClose: () => void }) {
     setTimeout(poll, 2500)
   }
 
-  const count = { available: v?.available.length ?? 0, installed: (v?.installed.length ?? 0) + (v?.bundled.length ?? 0),
-                  updates: v?.updates.length ?? 0 }
+  const available = (v?.available ?? []).filter((o) => matches(o, category, query))
+  const updates = (v?.updates ?? []).filter((o) => matches(o, category, query))
+  const installed = (v?.installed ?? []).filter((p) => matches(p, category, query))
+  const filtering = !!(category || query.trim())
+  const count = { available: available.length, installed: installed.length + (filtering ? 0 : v?.bundled.length ?? 0),
+                  updates: updates.length }
 
   return (
     <Modal wide onClose={onClose} title={<span className="flex items-center gap-2">Plugins
@@ -108,12 +131,22 @@ export function PluginsDialog({ onClose }: { onClose: () => void }) {
           <input ref={fileRef} type="file" accept=".zip" className="hidden"
                  onChange={(e) => { const f = e.target.files?.[0]; if (f) run('upload', () => api.plugins.upload(f)); e.target.value = '' }} />
         </div>
+        <div className="flex items-center gap-1.5">
+          <input className="input text-xs py-1 flex-1" placeholder="Search plugins, e.g. onelake" value={query}
+                 aria-label="Search plugins" onChange={(e) => setQuery(e.target.value)} />
+          {(['', 'connector', 'engine', 'integration'] as const).map((c) => (
+            <button key={c || 'all'} onClick={() => setCategory(c)}
+              className={`rounded-md px-2 py-1 ${category === c ? 'bg-accent/20 text-accent' : 'text-muted hover:text-slate-300'}`}>
+              {c ? CATEGORY_LABEL[c] : 'All'}
+            </button>
+          ))}
+        </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5">
           {!v && <div className="text-subtle">Loading…</div>}
           {v && tab === 'installed' && (<>
-            {v.installed.map((p) => <InstalledRow key={p.id} p={p} busy={busy} run={run} />)}
-            {v.bundled.map((b) => (
+            {installed.map((p) => <InstalledRow key={p.id} p={p} busy={busy} run={run} />)}
+            {!filtering && v.bundled.map((b) => (
               <div key={b.id} className="rounded-lg border border-canvas-border p-2.5 flex items-center gap-2">
                 <span className="text-slate-200 font-medium">{b.id}</span>
                 <span className="text-subtle">{b.version}</span>
@@ -124,17 +157,17 @@ export function PluginsDialog({ onClose }: { onClose: () => void }) {
                 <span className="text-subtle">ships with SFS</span>
               </div>
             ))}
-            {!v.installed.length && !v.bundled.length && <div className="text-subtle">No plugins.</div>}
+            {!installed.length && (filtering || !v.bundled.length) && <div className="text-subtle">No plugins{filtering ? ' match' : ''}.</div>}
           </>)}
           {v && tab === 'available' && (
-            v.available.length ? v.available.map((o) => (
+            available.length ? available.map((o) => (
               <OfferRow key={o.id} o={o} action={<button className="btn-pri text-xs gap-1" disabled={!!busy} onClick={() => install(o)}>
                 <Download size={11} /> {busy === `install:${o.id}` ? 'Installing…' : `Install ${o.versions[0]}`}</button>} />
-            )) : <div className="text-subtle">{v.catalog.generated_at ? 'Everything the catalog offers for this SFS is installed.'
-              : 'Check the catalog to see what can be installed (needs a connection).'}</div>
+            )) : <div className="text-subtle">{!v.catalog.generated_at ? 'Check the catalog to see what can be installed (needs a connection), or install a pack from a file.'
+              : filtering ? 'Nothing the catalog offers for this SFS matches.' : 'Everything the catalog offers for this SFS is installed.'}</div>
           )}
           {v && tab === 'updates' && (
-            v.updates.length ? v.updates.map((o) => (
+            updates.length ? updates.map((o) => (
               <OfferRow key={o.id} o={o} sub={`installed ${o.installed} → ${o.versions[0]}`}
                 action={<button className="btn-pri text-xs gap-1" disabled={!!busy} onClick={() => install(o)}>
                   <Download size={11} /> {busy === `install:${o.id}` ? 'Updating…' : 'Update'}</button>} />
@@ -190,9 +223,13 @@ function OfferRow({ o, action, sub }: { o: PluginOffer; action: React.ReactNode;
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-slate-200 font-medium">{o.name ?? o.id}</span>
           <Edition e={o.edition} /><Official />
+          {o.category && <span className="text-[11px] text-subtle">{CATEGORY_LABEL[o.category]}</span>}
           <span className="text-subtle">{sub ?? o.versions[0]}</span>
         </div>
         {o.description && <div className="text-muted">{o.description}</div>}
+        {!!o.provides?.connection_types?.length && (
+          <div className="text-subtle">Adds connections: {o.provides.connection_types.join(', ')}</div>
+        )}
       </div>
       {action}
     </div>
