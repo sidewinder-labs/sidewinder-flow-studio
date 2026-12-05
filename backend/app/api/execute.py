@@ -89,20 +89,51 @@ async def run_flow(
             err = str(e)
 
         n_err = sum(1 for r in results if r.get("status") == "error")
+        cancelled = any(r.get("status") == "cancelled" for r in results)
         async with AsyncSessionLocal() as hdb:
             row = await hdb.get(RunHistory, run_id)
             if row:
-                row.status = "error" if (err or n_err) else (
+                row.status = "error" if (err or n_err) else "cancelled" if cancelled else (
                     "stopped" if any(r.get("status") == "stopped" for r in results) else "ok")
                 row.finished_at = datetime.now(UTC)
                 row.duration_ms = round((_t.perf_counter() - t0) * 1000)
                 row.nodes_ok = sum(1 for r in results if r.get("status") == "ok")
                 row.nodes_error = n_err
-                row.error = err or next((r.get("detail") for r in results if r.get("status") == "error"), None)
+                row.error = err or next((r.get("detail") for r in results
+                                         if r.get("status") in ("error", "cancelled")), None)
                 await hdb.commit()
 
     background_tasks.add_task(_run)
     return {"status": "started", "flow_id": body.flow_id}
+
+
+class CancelRequest(BaseModel):
+    project_id: str
+    flow_id: str
+
+
+@router.post("/cancel")
+def cancel_run(body: CancelRequest):
+    """Stop a running flow: nothing more starts, DuckDB queries are interrupted,
+    fast_write and streamed reads stop at their next batch. A pandas or Polars
+    call already running finishes first (Python can't kill a thread)."""
+    from app.engine import active_runs
+    return {"cancelled": active_runs.cancel(body.project_id, body.flow_id)}
+
+
+@router.get("/state/{project_id}/{flow_id}")
+def flow_state_list(project_id: str, flow_id: str):
+    """The values the flow keeps between runs (set_state in node code)."""
+    from app.engine import flow_state
+    return {"state": flow_state.listing(project_id, flow_id)}
+
+
+@router.delete("/state/{project_id}/{flow_id}")
+def flow_state_clear(project_id: str, flow_id: str, key: str | None = None):
+    """Forget one saved value, or all of them: the next run starts from its defaults
+    (e.g. an incremental load reloads everything)."""
+    from app.engine import flow_state
+    return {"removed": flow_state.clear(project_id, flow_id, key)}
 
 
 class FlushPersistRequest(BaseModel):

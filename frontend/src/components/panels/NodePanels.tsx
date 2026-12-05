@@ -22,6 +22,7 @@ import { useInsertTarget } from '@/components/help/insert'
 import { openHelp } from '@/components/help/HelpPanel'
 import { useTheme, monacoTheme } from '@/hooks/useTheme'
 import { useDatabaseTypes } from '@/utils/engines'
+import { FlowStateBox } from './FlowStateBox'
 
 const EDITOR_OPTS = {
   minimap: { enabled: false },
@@ -53,6 +54,7 @@ export function TriggerPanel({ nodeId }: { nodeId: string }) {
   const [tz,    setTz]    = useState(data.timezone ?? 'UTC')
   // Advanced scheduler options
   const [retries, setRetries]       = useState<number>(data.retries ?? 0)
+  const [retryMode, setRetryMode]   = useState<string>(data.retry_mode ?? 'failed')
   const [backoff, setBackoff]       = useState<number>(data.retry_backoff_sec ?? 60)
   const [alertOn, setAlertOn]       = useState<boolean>(data.alert_on_failure ?? false)
   const [alertEmail, setAlertEmail] = useState<string>(data.alert_email ?? '')
@@ -66,6 +68,7 @@ export function TriggerPanel({ nodeId }: { nodeId: string }) {
     setCron(data.cron ?? '')
     setTz(data.timezone ?? 'UTC')
     setRetries(data.retries ?? 0)
+    setRetryMode(data.retry_mode ?? 'failed')
     setBackoff(data.retry_backoff_sec ?? 60)
     setAlertOn(data.alert_on_failure ?? false)
     setAlertEmail(data.alert_email ?? '')
@@ -161,6 +164,19 @@ export function TriggerPanel({ nodeId }: { nodeId: string }) {
               </div>
             </div>
             <p className="text-xs text-muted -mt-1">Exponential: wait × 2^(attempt−1) between retries.</p>
+            {retries > 0 && (
+              <div>
+                <label className="label">A retry runs</label>
+                <select className="input text-xs" value={retryMode}
+                  onChange={(e) => { setRetryMode(e.target.value); if (activeFlowId) updateNodeData(activeFlowId, nodeId, { retry_mode: e.target.value }) }}>
+                  <option value="failed">Only what failed, and what depends on it</option>
+                  <option value="all">The whole flow again</option>
+                </select>
+                <p className="text-[11px] text-muted mt-1">
+                  "Only what failed" doesn't repeat loads that already succeeded; their outputs feed the rest.
+                </p>
+              </div>
+            )}
 
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={alertOn}
@@ -193,6 +209,7 @@ export function TriggerPanel({ nodeId }: { nodeId: string }) {
       <button className="btn-pri w-full" onClick={save}>
         <Save size={12} /> Save
       </button>
+      <FlowStateBox />
     </div>
   )
 }

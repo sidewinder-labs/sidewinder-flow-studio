@@ -33,6 +33,8 @@ SFS_HELPERS = (
     ("fast_write", "Write data", ("pandas", "polars")),
     ("write_delta", "Write data", ("pandas", "polars")),
     ("delta_maintenance", "Write data", ("pandas", "polars")),
+    ("get_state", "Flow state", ("pandas", "polars")),
+    ("set_state", "Flow state", ("pandas", "polars")),
     ("get_engine", "Connections", ("pandas", "polars")),
     ("get_storage", "Connections", ("pandas", "polars")),
     ("vars", "Variables", ("pandas", "polars", "chart")),

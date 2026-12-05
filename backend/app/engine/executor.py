@@ -160,8 +160,11 @@ def build_exec_context(
     connect_args: dict[str, dict] | None = None,
     dialects: dict[str, str] | None = None,
     write_options: dict[str, dict] | None = None,
+    state=None,
 ) -> dict:
     from app import connectors
+    from app.engine.flow_state import RunState
+    run_state = state if state is not None else RunState()
     storage = storage or {}
     connect_args = connect_args or {}
     dialects = dialects or {}
@@ -201,6 +204,41 @@ def build_exec_context(
             )
         ca = connect_args.get(conn_name) or {}
         return sa.create_engine(url, connect_args=ca) if ca else sa.create_engine(url)
+
+    def get_state(key: str, default=None):
+        """A value this flow saved in an earlier run, e.g. an incremental load's watermark.
+
+        Values come from the last run that succeeded, plus any set_state of
+        this run. Dates, datetimes and decimals come back as the same types.
+
+        Args:
+            key: the value's name.
+            default: returned when nothing is saved under key yet.
+
+        Returns:
+            the saved value, or default
+
+        Example:
+            since = get_state("watermark", datetime(2000, 1, 1))
+        """
+        return run_state.get(key, default)
+
+    def set_state(key: str, value) -> None:
+        """Keep a value for the next run of this flow (None deletes it).
+
+        Saved when the run ends, and only if no node failed and the run wasn't
+        stopped, so a failed run's retry starts from the old value. For
+        watermarks and small settings (up to 1 MB): numbers, text, lists,
+        dicts, dates, datetimes, decimals.
+
+        Args:
+            key: the value's name.
+            value: what to keep.
+
+        Example:
+            set_state("watermark", df["updated_at"].max())
+        """
+        run_state.set(key, value)
 
     def get_storage(conn_name: str) -> dict:
         """The storage options for an Azure Data Lake connection.
@@ -566,6 +604,8 @@ def build_exec_context(
         "_fast_read_ipc": _fast_read_ipc,
         "fast_write": fast_write,
         "vars": variables,
+        "get_state": get_state,
+        "set_state": set_state,
     }
     # Helpers added by plugins (api.register_helper); built-in names win.
     from app.engine.registry import HELPERS
@@ -904,6 +944,10 @@ def exec_duckdb_processor(sql: str, frame_paths: list[str] | None = None,
             # or an OSError when the interrupt reaches a streaming Arrow reader.
             if memory_guard.exceeded() and not isinstance(exc, memory_guard.MemoryBudgetExceeded):
                 raise memory_guard.MemoryBudgetExceeded(memory_guard.exceeded()) from exc
+            from app.engine import active_runs
+            run = active_runs.current()
+            if run and active_runs.is_cancelled(*run) and not isinstance(exc, active_runs.RunCancelled):
+                raise active_runs.RunCancelled(active_runs.CANCEL_MESSAGE) from exc
             raise
     finally:
         memory_guard.unregister_duckdb(con)
@@ -999,12 +1043,17 @@ def ibis_url(target_url: str, dialect: str | None) -> str:
 
 
 def exec_ibis_processor(code: str, target_url: str, df_in: pd.DataFrame | None, ctx: dict, imports_code: str,
-                        dialect: str | None = None) -> pd.DataFrame:
+                        dialect: str | None = None, create_table: str | None = None,
+                        overwrite: bool = False) -> pd.DataFrame:
     """
     Ibis pushdown engine: pandas-like Python that compiles to warehouse SQL.
     Injected: `ibis`, `con` (backend for the target connection), `df` (upstream
     frame as an ibis memtable, if any). Leave the result expression in `df`;
     it executes in the warehouse and returns as pandas.
+
+    With create_table, the result is materialised as that table inside the same
+    database (CREATE TABLE … AS, no data leaves the warehouse) and the node's
+    output is one row: the table and its row count.
     """
     import ibis
 
@@ -1020,6 +1069,31 @@ def exec_ibis_processor(code: str, target_url: str, df_in: pd.DataFrame | None, 
     result = local.get("df")
     if result is None:
         raise ValueError("Ibis processor must leave an ibis expression (or table) in `df`.")
+    if create_table:
+        name = create_table.strip()
+        database = None
+        if "." in name:                                # schema.table
+            database, name = name.rsplit(".", 1)
+        if isinstance(result, pd.DataFrame):
+            result = ibis.memtable(result)
+        if overwrite:
+            # Dropped here, not with Ibis' overwrite=True: Ibis 12 builds its DROP for
+            # an older SQLGlot, and SQLGlot 30 renders it without the table name.
+            # Not atomic: if the CREATE then fails, the old table is already gone.
+            import sqlglot as sg
+            import sqlglot.expressions as sge
+            quoted = getattr(getattr(con, "compiler", None), "quoted", True)
+            drop = sge.Drop(kind="TABLE", exists=True, tables=[sg.table(name, db=database, quoted=quoted)])
+            con.raw_sql(drop.sql(con.dialect))
+        try:
+            table = con.create_table(name, result, database=database)
+        except Exception as exc:
+            if not overwrite and "exist" in str(exc).lower():
+                raise ValueError(f"Table '{create_table}' already exists. Turn on 'Replace if it exists' "
+                                 "to rebuild it.") from exc
+            raise
+        rows = int(table.count().execute())
+        return pd.DataFrame({"table": [create_table.strip()], "rows": [rows]})
     if isinstance(result, pd.DataFrame):
         return result
     return result.to_pandas()      # executes in the warehouse
@@ -1123,7 +1197,9 @@ def _run_sql(ec: "EngineContext"):
 
 def _run_ibis(ec: "EngineContext"):
     return exec_ibis_processor(ec.code, ec.target_url, ec.df_in,
-                               ec.exec_globals, ec.preamble, ec.target_dialect)
+                               ec.exec_globals, ec.preamble, ec.target_dialect,
+                               create_table=(ec.params.get("create_table") or "").strip() or None,
+                               overwrite=bool(ec.params.get("overwrite")))
 
 
 def _register_builtin_engines() -> None:
@@ -1158,6 +1234,12 @@ def _register_builtin_engines() -> None:
         run=_run_ibis, input_mode="pandas", output_mode="pandas",
         language="python", tier="free", requires=("ibis",),
         needs_target_connection=True,
+        params=(
+            {"key": "create_table", "label": "Create table (optional)", "type": "string",
+             "help": "schema.table: build the result as a table inside the same database, without "
+                     "pulling the rows into SFS. The output is then the table name and its row count."},
+            {"key": "overwrite", "label": "Replace if it exists", "type": "boolean", "default": False},
+        ),
     ))
 
     register_engine(EngineSpec(
@@ -1240,7 +1322,12 @@ async def _execute_flow(
     connection_dialects: dict[str, str] | None = None,
     connection_cargs: dict[str, dict] | None = None,
     connection_write_options: dict[str, dict] | None = None,
+    retry_of: list[dict] | None = None,
 ) -> list[dict]:
+    """retry_of: the results of the previous attempt of this run. Only what
+    didn't succeed runs again: nodes that succeeded are skipped (their cached
+    output feeds the rest), and the branches their Routers and Stops ruled
+    out stay blocked."""
     flow_id    = flow["id"]
     nodes      = flow.get("nodes", [])
     edges      = flow.get("edges", [])
@@ -1259,8 +1346,10 @@ async def _execute_flow(
         return []
 
     node_map = {n["id"]: n for n in nodes}
+    from app.engine import flow_state as _fs
+    run_state = _fs.RunState(await asyncio.to_thread(_fs.load, project_id, flow_id))
     ctx      = build_exec_context(connection_urls, variables, storage_options, connection_cargs, connection_dialects,
-                                  connection_write_options)
+                                  connection_write_options, state=run_state)
     results: list[dict] = []
     flow_start = time.perf_counter()
     # Per-branch blocking: a hard stop blocks only its own descendants,
@@ -1273,6 +1362,13 @@ async def _execute_flow(
     run_scope: set[str] | None = None
     if start_from_node:
         run_scope = {start_from_node} | descendants_of(start_from_node, edges)
+    elif retry_of:
+        done = {r["node_id"] for r in retry_of if r.get("status") in ("ok", "stopped")}
+        run_scope = set(node_map) - done
+        for r in retry_of:
+            if r["node_id"] in done:
+                blocked.update(r.get("blocks") or ())
+                run_state.carry(r.get("state") or {})       # their set_state calls still count
 
     # "Resume from persisted": hydrate the node's frame from its persist table,
     # then run ONLY its descendants — the heavy node itself is skipped entirely.
@@ -1331,6 +1427,11 @@ async def _execute_flow(
         data      = node.get("data", {})
         label     = data.get("label", node_type)
 
+        from app.engine import active_runs as _ar
+        if _ar.is_cancelled(project_id, flow_id):        # Stop: nothing more starts
+            await ws_manager.broadcast(flow_id, {"type": "node_blocked", "node_id": node_id, "label": label})
+            return
+
         # Annotation/text nodes are documentation only — never execute.
         # AI notes (ai_start/ai_step/ai_end) are design-time specs; they only
         # run after "Build with AI" converts them into processors.
@@ -1350,8 +1451,8 @@ async def _execute_flow(
         })
 
         t0 = time.perf_counter()
-        from app.engine import active_runs as _ar
-        _ar.node_started(project_id, flow_id, label)   # named in run history if SFS dies here
+        _ar.node_started(project_id, flow_id, label)
+        _state_token = _fs.current_node.set(node_id)   # named in run history if SFS dies here
 
         try:
             parent_ids = parents_of(node_id, edges)
@@ -1584,9 +1685,11 @@ async def _execute_flow(
                         continue
                     handle = e.get("sourceHandle") or default_label
                     (taken if handle == chosen else not_taken).append(e.get("target"))
+                ruled_out: set[str] = set()
                 if not_taken:
                     keep = descendants_from(taken, edges)
-                    blocked.update(descendants_from(not_taken, edges) - keep)
+                    ruled_out = descendants_from(not_taken, edges) - keep
+                    blocked.update(ruled_out)
 
                 duration_ms = round((time.perf_counter() - t0) * 1000)
                 await ws_manager.broadcast(flow_id, {
@@ -1600,6 +1703,7 @@ async def _execute_flow(
                     "rows_in": rows_in, "rows_out": rows_out,
                     "duration_ms": duration_ms, "chosen_branch": chosen,
                     "detail": "; ".join(errors) if errors else None,
+                    "blocks": sorted(ruled_out),       # a retry keeps these branches blocked
                 })
                 return
 
@@ -1640,6 +1744,7 @@ async def _execute_flow(
                     "status": "stopped" if mode == "hard" else "ok",
                     "rows_in": rows_in, "rows_out": rows_out,
                     "duration_ms": duration_ms,
+                    "blocks": sorted(descendants_of(node_id, edges)) if mode == "hard" else [],
                 })
 
                 if mode == "hard":
@@ -1791,11 +1896,21 @@ async def _execute_flow(
             # raised (DuckDB via pyarrow: OSError "Interrupted!"): show the
             # reason, not that library's traceback.
             from app.core import memory_guard as _mg
+            duration_ms = round((time.perf_counter() - t0) * 1000)
+            if isinstance(exc, _ar.RunCancelled) or _ar.is_cancelled(project_id, flow_id):
+                # Stopped by the user: whatever the interrupted library raised
+                await ws_manager.broadcast(flow_id, {
+                    "type": "node_error", "node_id": node_id, "label": label,
+                    "detail": _ar.CANCEL_MESSAGE, "duration_ms": duration_ms,
+                })
+                results.append({"node_id": node_id, "node_type": node_type, "status": "cancelled",
+                                "detail": _ar.CANCEL_MESSAGE, "duration_ms": duration_ms})
+                blocked.update(descendants_of(node_id, edges))
+                return
             if isinstance(exc, _mg.MemoryBudgetExceeded):
                 tb = str(exc)
             else:
                 tb = _mg.exceeded() or traceback.format_exc()
-            duration_ms = round((time.perf_counter() - t0) * 1000)
             await ws_manager.broadcast(flow_id, {
                 "type": "node_error",
                 "node_id": node_id, "label": label,
@@ -1810,6 +1925,7 @@ async def _execute_flow(
             blocked.update(descendants_of(node_id, edges))
             return
         finally:
+            _fs.current_node.reset(_state_token)
             _ar.node_finished(project_id, flow_id, label)
 
 
@@ -1829,11 +1945,27 @@ async def _execute_flow(
         for node_id in order:
             await _execute_one(node_id)
 
+    for r in results:                                        # a retry carries these forward
+        if r.get("node_id") in run_state.by_node:
+            r["state"] = run_state.by_node[r["node_id"]]
+    from app.engine import active_runs as _ar
+    cancelled = _ar.is_cancelled(project_id, flow_id)
+    if cancelled and not any(r.get("status") == "cancelled" for r in results):
+        results.append({"node_id": "", "node_type": "run", "status": "cancelled", "detail": _ar.CANCEL_MESSAGE})
+    failed = cancelled or any(r.get("status") in ("error", "cancelled") for r in results)
+    if run_state.changes and not failed:
+        try:
+            await asyncio.to_thread(_fs.save, project_id, flow_id, run_state.changes)
+        except Exception as exc:                          # the run itself succeeded: say so, loudly
+            await ws_manager.broadcast(flow_id, {"type": "flow_error",
+                                                 "detail": f"The flow's state (set_state) couldn't be saved: {exc}"})
+
     total_ms = round((time.perf_counter() - flow_start) * 1000)
     await ws_manager.broadcast(flow_id, {
         "type": "flow_complete",
         "duration_ms": total_ms,
         "stopped": any_hard_stop,
+        "cancelled": cancelled,
     })
 
     return results

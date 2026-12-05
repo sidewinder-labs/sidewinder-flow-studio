@@ -453,8 +453,15 @@ export function TopBar() {
             {running ? (
               <button
                 className="btn-danger flex items-center gap-1.5"
-                onClick={clearExecState}
-                title="Stop execution"
+                onClick={async () => {
+                  // Stop the run on the server too: nothing more starts, DuckDB is
+                  // interrupted, loads stop at their next batch
+                  if (activeProject && activeFlowId) {
+                    try { await api.execute.cancel(activeProject.id, activeFlowId) } catch { /* shown as not running */ }
+                  }
+                  clearExecState()
+                }}
+                title="Stop the run: nothing more starts, and running queries and loads stop at their next step"
               >
                 <Square size={12} fill="currentColor" /> Stop
               </button>

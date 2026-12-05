@@ -34,13 +34,15 @@ def _trigger_config(flow: dict) -> dict:
             d = n.get("data", {})
             return {
                 "retries": int(d.get("retries") or 0),
+                # "failed": a retry runs only what didn't succeed; "all": the whole flow
+                "retry_mode": "all" if d.get("retry_mode") == "all" else "failed",
                 "backoff_sec": int(d.get("retry_backoff_sec") or 60),
                 "alert_on_failure": bool(d.get("alert_on_failure")),
                 "alert_email": d.get("alert_email") or "",
                 "weekdays_only": bool(d.get("weekdays_only")),
                 "skip_dates": [s.strip() for s in (d.get("skip_dates") or "").split(",") if s.strip()],
             }
-    return {"retries": 0, "backoff_sec": 60, "alert_on_failure": False,
+    return {"retries": 0, "retry_mode": "failed", "backoff_sec": 60, "alert_on_failure": False,
             "alert_email": "", "weekdays_only": False, "skip_dates": []}
 
 
@@ -106,6 +108,7 @@ async def _run_scheduled(project_id: str, flow_id: str):
         storage, cargs, wopts = _m["storage"], _m["cargs"], _m["write_opts"]
 
     max_attempts = cfg["retries"] + 1
+    previous: list | None = None              # the last attempt's results, for retry_mode "failed"
     for attempt in range(1, max_attempts + 1):
         run_id = str(uuid.uuid4())
         await _record("running", run_id, project_id, flow_id, flow_name, attempt)
@@ -117,12 +120,21 @@ async def _run_scheduled(project_id: str, flow_id: str):
                 project_id=project_id, flow=flow, connection_urls=urls,
                 variables={}, storage_options=storage, connection_dialects=dialects,
                 connection_cargs=cargs, connection_write_options=wopts,
+                retry_of=previous if cfg["retry_mode"] == "failed" else None,
             )
         except Exception as e:
             err = str(e)
 
+        if any(r.get("status") == "cancelled" for r in results):     # stopped by a user: no retry
+            await _record("cancelled", run_id, project_id, flow_id, flow_name, attempt, t0, results,
+                          next(r.get("detail") for r in results if r.get("status") == "cancelled"))
+            return
         n_err = sum(1 for r in results if r.get("status") == "error")
         if err or n_err:
+            # A retry skips what succeeded now (and before): carry every success forward.
+            # An exception before any node ran leaves nothing to keep: run it all again.
+            previous = ([r for r in (previous or []) if r.get("status") in ("ok", "stopped")
+                         and r["node_id"] not in {x["node_id"] for x in results}] + results) if results else None
             detail = err or next((r.get("detail") for r in results if r.get("status") == "error"), "node error")
             await _record("error", run_id, project_id, flow_id, flow_name, attempt, t0, results, detail)
             if attempt < max_attempts:

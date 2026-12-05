@@ -75,7 +75,7 @@ def check_pandas_load(load_bytes: int, rows: int, label: str) -> None:
 
 _lock = threading.Lock()
 _exceeded: str | None = None                  # the stop message while runs are being stopped
-_duckdb: set = set()                          # open DuckDB connections, to interrupt
+_duckdb: dict = {}                            # open DuckDB connections → their run, to interrupt
 _thread: threading.Thread | None = None
 _hard_logged = False
 
@@ -110,9 +110,12 @@ def duckdb_default_limit() -> str | None:
 
 
 def check() -> None:
-    """Called between batches and nodes: raise if runs are being stopped."""
+    """Called between batches and nodes: raise if runs are being stopped, by
+    the memory budget or by the user (Stop)."""
     if _exceeded:
         raise MemoryBudgetExceeded(_exceeded)
+    from app.engine import active_runs
+    active_runs.check_cancel()
 
 
 def exceeded() -> str | None:
@@ -120,13 +123,14 @@ def exceeded() -> str | None:
 
 
 def register_duckdb(con) -> None:
+    from app.engine import active_runs
     with _lock:
-        _duckdb.add(con)
+        _duckdb[con] = active_runs.current()
 
 
 def unregister_duckdb(con) -> None:
     with _lock:
-        _duckdb.discard(con)
+        _duckdb.pop(con, None)
 
 
 def _message(used: int, budget: int) -> str:
@@ -135,9 +139,10 @@ def _message(used: int, budget: int) -> str:
             "or raise the budget in Meta → Settings.")
 
 
-def _interrupt_duckdb() -> None:
+def interrupt_duckdb(run=None) -> None:
+    """Interrupt the DuckDB queries of one run (Stop), or of every run."""
     with _lock:
-        cons = list(_duckdb)
+        cons = [c for c, r in _duckdb.items() if run is None or r == run]
     for con in cons:
         try:
             con.interrupt()
@@ -152,7 +157,7 @@ def _trip(used: int, budget: int) -> None:
             return
         _exceeded = _message(used, budget)
     log.warning(_exceeded)
-    _interrupt_duckdb()
+    interrupt_duckdb()
 
 
 def _hard_stop(used: int, budget: int) -> None:
@@ -217,7 +222,7 @@ def _watch() -> None:
                 _heartbeat(used, budget)
                 last_beat = time.monotonic()
             if _exceeded:                        # again each time: a query that was only
-                _interrupt_duckdb()              # about to start when it tripped is caught too
+                interrupt_duckdb()              # about to start when it tripped is caught too
             if budget and used is not None:
                 if used > hard_limit(budget) and _exceeded:
                     _hard_stop(used, budget)

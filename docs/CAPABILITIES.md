@@ -99,6 +99,8 @@ GROUP BY d.dept_name
 
 Pandas-like Python that compiles to warehouse SQL and executes there. Injected: `ibis`, `con` (the target backend), and `df` (upstream frame as a memtable, if any). Leave the result expression in `df`.
 
+**Create table** (optional, `schema.table`) builds the result as a table inside the same database (`CREATE TABLE … AS`) instead of returning its rows; the node's output is then the table name and its row count. **Replace if it exists** drops and rebuilds it, in two steps: if the rebuild fails, the old table is already gone.
+
 ```python
 t = con.table("salary", database="employees")
 df = (t.filter(t.from_date >= ibis.date(1990, 1, 1))
@@ -583,12 +585,31 @@ On the **Trigger** node, switch Run Mode to **Schedule** and set a cron expressi
 
 **Advanced scheduling**, on the same trigger node:
 
-- **Retries** with **exponential backoff** (`wait × 2^(attempt−1)`)
+- **Retries** with **exponential backoff** (`wait × 2^(attempt−1)`). By default a retry runs **only what failed** and what depends on it: loads that already succeeded aren't repeated, their outputs feed the rest, and branches a Router ruled out stay ruled out. *A retry runs → The whole flow again* restores the old behaviour. A run stopped with the Stop button isn't retried.
 - **Failure alerting** — Slack webhook + email (configure them in **Meta → Settings → Failure alerts**)
 - **Calendar rules** — weekdays-only, and a skip-dates list for holidays
 - **Run history / audit** — every run and retry recorded, visible in **Meta → Runs** (status, trigger, attempt, duration, node counts, errors)
 
 A schedule runs only while its flow is **active** (the dot on the flow tab). Schedules are loaded when the backend starts, so they survive restarts.
+
+**Stop** (top bar, while a flow runs) stops it on the server: no further node starts, DuckDB queries are interrupted, and `fast_write` and streamed reads stop at their next batch. Code in the middle of one pandas or Polars call can't be stopped from outside; the run stops as soon as that call returns. Run history shows the run as *cancelled*.
+
+### Incremental loads: state between runs
+
+A flow can keep small values from one run to the next with `get_state` and `set_state`, typically the watermark of an incremental load:
+
+```python
+since = get_state("watermark", datetime(2000, 1, 1))
+df = fast_read("warehouse", sql=f"SELECT * FROM sales WHERE updated_at > '{since:%Y-%m-%d %H:%M:%S}'")
+n = write_delta(df, "gold/sales", "lake", replace_where={"dt": sorted(df["dt"].unique())}) if len(df) else 0
+if len(df):
+    set_state("watermark", df["updated_at"].max())
+df = pd.DataFrame({"rows": [n]})
+```
+
+- A run sees what the **last successful run** saved. Its own `set_state` calls are saved only if no node fails and the run isn't stopped, so a failed run's retry starts from the old watermark: nothing is skipped.
+- Values: numbers, text, lists, dicts, dates, datetimes and decimals (they come back as the same types), up to 1 MB each. For data, use a table or a file.
+- The trigger panel shows the flow's **Saved state**, and resetting a value makes the next run start from its default, e.g. a full reload.
 
 ---
 

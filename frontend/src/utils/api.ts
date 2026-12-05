@@ -345,6 +345,16 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ project_id, flow_id, flow_state, start_from_node, resume_from_node }),
       }),
+    /** Stop a running flow (the Stop button). false: it wasn't running. */
+    cancel: (project_id: string, flow_id: string) =>
+      req<{ cancelled: boolean }>('/execute/cancel', { method: 'POST', body: JSON.stringify({ project_id, flow_id }) }),
+    /** Values the flow keeps between runs (set_state in node code). */
+    state: (project_id: string, flow_id: string) =>
+      req<{ state: { key: string; value: unknown; updated_at: string }[] }>(
+        `/execute/state/${encodeURIComponent(project_id)}/${encodeURIComponent(flow_id)}`),
+    clearState: (project_id: string, flow_id: string, key?: string) =>
+      req<{ removed: number }>(`/execute/state/${encodeURIComponent(project_id)}/${encodeURIComponent(flow_id)}`
+        + (key ? `?key=${encodeURIComponent(key)}` : ''), { method: 'DELETE' }),
     flushPersist: (table_name: string, target = 'local') =>
       req<{ flushed: string }>('/execute/flush-persist', {
         method: 'POST',

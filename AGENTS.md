@@ -41,6 +41,8 @@ the helpers' own signatures and docstrings: edit those, then run
 | `fast_write(df, connection_name, table, mode='append', **kwargs)` | Bulk-load a DataFrame into a table, with the database's own fast loader. |
 | `write_delta(df, path, storage_conn=None, mode='append', replace_where=None, partition_by=None, timestamps='utc')` | Write a Delta Lake table, locally or on a storage connection, in one atomic commit. |
 | `delta_maintenance(path, storage_conn=None, compact=True, vacuum_hours=None, dry_run=False)` | Compact a Delta table's small files, and optionally vacuum old ones. |
+| `get_state(key, default=None)` | A value this flow saved in an earlier run, e.g. an incremental load's watermark. |
+| `set_state(key, value)` | Keep a value for the next run of this flow (None deletes it). |
 | `get_engine(conn_name)` | A SQLAlchemy engine for one of your saved connections. |
 | `get_storage(conn_name)` | The storage options for an Azure Data Lake connection. |
 | `vars["name"]` | Your global Variables (Meta → Variables), as a dict of strings. |
@@ -230,8 +232,11 @@ container. `delta_maintenance(path, storage_conn, vacuum_hours=…)` compacts sm
   batch, so it never has to fit in memory.
 - **A memory budget can stop a node** (app/core/memory_guard.py): above it,
   DuckDB is interrupted and `fast_write` / streamed reads raise
-  MemoryBudgetExceeded between batches. Don't swallow broad exceptions around
-  them in node code, or the flow carries on past the stop. A node whose engine
+  MemoryBudgetExceeded between batches. The **Stop button** works the same way
+  for one run: nothing more starts, its DuckDB queries are interrupted, and
+  `fast_write` / streamed reads raise RunCancelled at their next batch (a
+  pandas/Polars call already running finishes first). Don't swallow broad
+  exceptions around them in node code, or the flow carries on past the stop. A node whose engine
   loads pandas is refused before loading when its input's estimated size
   (frame_cache.pandas_estimate) won't fit: for large inputs generate Polars or
   DuckDB, never pandas. A run interrupted by the process dying is "crashed". Within a node, DuckDB scans the cached file (column
@@ -239,9 +244,20 @@ container. `delta_maintenance(path, storage_conn, vacuum_hours=…)` compacts sm
   larger-than-RAM data; **pandas loads the whole frame**. Generate Polars/DuckDB for large data, `sql`/`ibis` when it
   should stay in the warehouse.
 - **duckdb with no upstream is a source** — read_csv_auto / read_parquet etc.
-- **Scheduled retries re-run the whole flow**, not just the failed node. Generated
-  write code should be idempotent — prefer `fast_write(..., mode="replace")`; an
-  `append` that reruns will duplicate rows.
+- **Scheduled retries run only what failed** (and what depends on it) by
+  default: nodes that succeeded are skipped and their cached output feeds the
+  rest, and branches their Routers ruled out stay blocked. The trigger's
+  `retry_mode: "all"` reruns the whole flow, and a manual rerun always does, so
+  generated write code should still be idempotent — prefer `fast_write(...,
+  mode="replace")` or Delta `replace_where`; an `append` that reruns will
+  duplicate rows.
+- **State between runs: `get_state(key, default)` / `set_state(key, value)`.**
+  For watermarks and small settings (JSON, dates, datetimes, decimals; up to 1 MB),
+  per flow. A run sees what the last successful run saved; its own set_state
+  calls are saved only if no node fails and it isn't stopped, so a failed run's
+  retry starts from the old value. Pattern for incremental loads: read
+  `get_state("watermark", <start>)`, load rows changed since it, write them, then
+  `set_state("watermark", <max updated_at loaded>)` in the same or a later node.
 - **`exec()` is not a sandbox.** Node code runs with the backend process's
   privileges and can read `.env` and decrypt stored credentials. Never generate
   code that exfiltrates credentials or reaches outside the task.

@@ -197,6 +197,42 @@ Frequent slice replacements leave many small files; compacting merges them. vacu
 delta_maintenance("gold/loans", "lake", vacuum_hours=168)
 ```
 
+### `get_state`
+
+```python
+get_state(key, default=None)
+```
+
+A value this flow saved in an earlier run, e.g. an incremental load's watermark.
+
+Values come from the last run that succeeded, plus any set_state of this run. Dates, datetimes and decimals come back as the same types.
+
+- `key`: the value's name.
+- `default`: returned when nothing is saved under key yet.
+
+**Returns:** the saved value, or default
+
+```python
+since = get_state("watermark", datetime(2000, 1, 1))
+```
+
+### `set_state`
+
+```python
+set_state(key, value)
+```
+
+Keep a value for the next run of this flow (None deletes it).
+
+Saved when the run ends, and only if no node failed and the run wasn't stopped, so a failed run's retry starts from the old value. For watermarks and small settings (up to 1 MB): numbers, text, lists, dicts, dates, datetimes, decimals.
+
+- `key`: the value's name.
+- `value`: what to keep.
+
+```python
+set_state("watermark", df["updated_at"].max())
+```
+
 ### `get_engine`
 
 ```python

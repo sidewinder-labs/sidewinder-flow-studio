@@ -3,29 +3,77 @@
 Run history can't answer that: a row stays "running" forever if the backend
 dies mid-run. Manual and scheduled runs both go through execute_flow, which
 registers itself here for its duration.
+
+It also carries the Stop button: cancel() marks a live run, and the run stops
+at its next node, batch (fast_write, streamed reads) or DuckDB query, which is
+interrupted. Code in the middle of one pandas or Polars call can't be stopped
+from outside (Python can't kill a thread); the run stops when that call returns.
 """
 from __future__ import annotations
 
+import contextvars
 import threading
 from collections import Counter
 from contextlib import contextmanager
 
 _lock = threading.Lock()
 _runs: Counter[tuple[str, str]] = Counter()       # (project_id, flow_id) → live runs
+_cancelled: set[tuple[str, str]] = set()
+# The run the current task or worker thread belongs to (asyncio.to_thread copies it)
+_current: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar("sfs_run", default=None)
+
+CANCEL_MESSAGE = "Stopped: the run was cancelled."
+
+
+class RunCancelled(RuntimeError):
+    pass
 
 
 @contextmanager
 def tracking(project_id: str, flow_id: str):
     key = (project_id, flow_id)
     with _lock:
+        if not _runs.get(key):
+            _cancelled.discard(key)                 # a new run isn't stopped by an old Stop
         _runs[key] += 1
+    token = _current.set(key)
     try:
         yield
     finally:
+        _current.reset(token)
         with _lock:
             _runs[key] -= 1
             if _runs[key] <= 0:
                 del _runs[key]
+                _cancelled.discard(key)
+
+
+def cancel(project_id: str, flow_id: str) -> bool:
+    """Stop a live run. False when the flow isn't running."""
+    key = (project_id, flow_id)
+    with _lock:
+        if not _runs.get(key):
+            return False
+        _cancelled.add(key)
+    from app.core import memory_guard
+    memory_guard.interrupt_duckdb(key)
+    return True
+
+
+def is_cancelled(project_id: str, flow_id: str) -> bool:
+    with _lock:
+        return (project_id, flow_id) in _cancelled
+
+
+def current() -> tuple[str, str] | None:
+    return _current.get()
+
+
+def check_cancel() -> None:
+    """Raise RunCancelled if the run this code belongs to was stopped."""
+    key = _current.get()
+    if key is not None and key in _cancelled:
+        raise RunCancelled(CANCEL_MESSAGE)
 
 
 _nodes: dict[tuple[str, str], Counter[str]] = {}   # (project_id, flow_id) → labels running now
