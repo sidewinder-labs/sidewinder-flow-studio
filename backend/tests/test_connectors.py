@@ -181,7 +181,7 @@ def test_explore_hooks_drive_timeouts_for_plugin_types():
 # ── Delta (storage) ──────────────────────────────────────────────────────────
 
 def test_write_delta_appends_replaces_slices_and_deletes_empty_ones(tmp_path):
-    from deltalake import DeltaTable
+    DeltaTable = pytest.importorskip("deltalake", reason="Delta needs the deltalake extra").DeltaTable
     ctx = executor.build_exec_context({}, {})
     p = str(tmp_path / "loans")
     d1, d2 = dt.date(2026, 11, 1), dt.date(2026, 11, 2)
@@ -210,7 +210,7 @@ def test_write_delta_appends_replaces_slices_and_deletes_empty_ones(tmp_path):
 
 def test_write_delta_streams_polars_lazy_and_casts_to_the_table(tmp_path):
     import polars as pl
-    from deltalake import DeltaTable
+    DeltaTable = pytest.importorskip("deltalake", reason="Delta needs the deltalake extra").DeltaTable
     ctx = executor.build_exec_context({}, {})
     p = str(tmp_path / "t")
     ctx["write_delta"](pd.DataFrame({"id": pd.array([1], dtype="int64"), "v": [0.5]}), p)
@@ -230,7 +230,7 @@ def test_replace_where_predicates_quote_values():
 
 
 def test_fast_write_on_a_storage_connection_writes_delta(tmp_path, monkeypatch):
-    from deltalake import DeltaTable
+    DeltaTable = pytest.importorskip("deltalake", reason="Delta needs the deltalake extra").DeltaTable
     ctx = executor.build_exec_context({"lake": "adls://acct/c"}, {}, {"lake": {"account_name": "acct"}}, {},
                                       {"lake": "adls"},
                                       {"lake": {"account": "acct", "container": "c"}})

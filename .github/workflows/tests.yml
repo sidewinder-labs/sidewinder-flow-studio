@@ -39,7 +39,7 @@ jobs:
 
       # The versions the Docker images and the desktop app ship (locks/requirements.lock)
       - name: Install the backend and the bundled plugins
-        run: python -m pip install -c locks/requirements.lock "./backend[dev,pushdown,fastread]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi
+        run: python -m pip install -c locks/requirements.lock "./backend[dev,pushdown,fastread,deltalake]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi
 
       # The lock checks need to run once, on the shipped version
       - name: Installed packages match the lock
