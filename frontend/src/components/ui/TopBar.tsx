@@ -380,7 +380,7 @@ export function TopBar() {
               {editingFlowId === f.id ? (
                 <input
                   ref={renameInputRef}
-                  className="bg-transparent border-b border-accent outline-none text-xs w-24 text-accent"
+                  className="bg-transparent border-b border-accent outline-hidden text-xs w-24 text-accent"
                   value={editingName}
                   onChange={(e) => setEditingName(e.target.value)}
                   onBlur={commitRename}

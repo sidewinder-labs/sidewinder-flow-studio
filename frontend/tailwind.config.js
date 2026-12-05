@@ -1,6 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 import plugin from 'tailwindcss/plugin'
-import defaults from 'tailwindcss/colors'
+import defaults from './tailwind.palette.js'
 
 /* Themes. Every colour is a CSS variable, so one class works in both themes:
  * <html data-theme="light"> swaps the values (src/hooks/useTheme.ts sets it).
@@ -90,6 +90,14 @@ export default {
         },
         muted:  token('muted'),
         subtle: token('subtle'),
+      },
+      // Tailwind 3's sizes: a fixed line height in rem, which children with a
+      // smaller font inherit (Tailwind 4's are unitless ratios).
+      fontSize: {
+        xs: ['0.75rem', { lineHeight: '1rem' }],       sm: ['0.875rem', { lineHeight: '1.25rem' }],
+        base: ['1rem', { lineHeight: '1.5rem' }],      lg: ['1.125rem', { lineHeight: '1.75rem' }],
+        xl: ['1.25rem', { lineHeight: '1.75rem' }],    '2xl': ['1.5rem', { lineHeight: '2rem' }],
+        '3xl': ['1.875rem', { lineHeight: '2.25rem' }], '4xl': ['2.25rem', { lineHeight: '2.5rem' }],
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
