@@ -62,9 +62,9 @@ deltalake  = ["deltalake>=0.19"]
 iceberg    = ["pyiceberg>=0.7"]
 
 # ── Pushdown engines: SQL (SQLGlot) + Ibis ──
-pushdown   = ["sqlglot>=25.0", "ibis-framework>=9.0"]
+pushdown   = ["sqlglot>=25.0", "ibis-framework>=9.0", "pyarrow-hotfix>=0.6"]
 # Former name of `pushdown`, kept so existing SFS_EXTRAS values keep working.
-enterprise = ["sqlglot>=25.0", "ibis-framework>=9.0"]
+enterprise = ["sqlglot>=25.0", "ibis-framework>=9.0", "pyarrow-hotfix>=0.6"]
 
 # ── Everything at once ──
 all-connectors = [

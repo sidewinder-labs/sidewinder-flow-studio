@@ -302,6 +302,8 @@ pyarrow==26.0.1
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   databricks-sqlalchemy
+pyarrow-hotfix==0.7
+    # via flow-studio-backend (backend/pyproject.toml)
 pyasn1==0.6.5
     # via pyasn1-modules
 pyasn1-modules==0.4.2
