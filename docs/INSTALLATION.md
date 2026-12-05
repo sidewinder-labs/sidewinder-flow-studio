@@ -26,7 +26,7 @@ Windows may show a SmartScreen warning while code signing is being set up: *More
 
 ## Docker
 
-**Needs:** Docker 24+ and Docker Compose v2.
+**Needs:** Docker 24+ and Docker Compose v2. To use the UI, a browser from 2023 or later: Chrome or Edge 111+, Firefox 128+, Safari 16.4+.
 
 **Generate a SECRET_KEY** (it encrypts stored connection passwords and API keys):
 
