@@ -8,10 +8,12 @@ engine, DuckDB included, consumes it unchanged.
 Paths, fastest first. Which ones a database has comes from its connection
 type (app.connectors): a connector pack adds them without changes here.
 
-  * A native Arrow reader (the type's `arrow_reader` hook), e.g. ClickHouse,
-    whose HTTP interface returns ArrowStream; slices of `partition_on` are
-    fetched in parallel threads. (ConnectorX only reaches ClickHouse through
-    the MySQL protocol, which is often not exposed.)
+  * A native Arrow reader (the type's `arrow_reader` hook): an object with
+    arrow(query) -> pyarrow.Table and stream(query) -> record batches. The
+    ClickHouse pack's reads ArrowStream over HTTP (ConnectorX only reaches
+    ClickHouse through the MySQL protocol, often not exposed). Slices of
+    `partition_on` are fetched in parallel threads. ChunkReader turns an
+    HTTP body's chunks into a file for pyarrow.ipc.open_stream.
   * ConnectorX (the type's `connectorx` scheme): Rust, straight into Arrow, no
     Python objects per row. With `partition_on`, the range of that column is
     split into slices read in parallel threads.
@@ -115,39 +117,6 @@ def _cx_read(uri: str, query: str, partition_on: str | None, rng, partitions: in
     out = cx.read_sql(uri, query, return_type="arrow", **kwargs)
     # ConnectorX may hand back a RecordBatchReader-like object on some versions
     return out if isinstance(out, pa.Table) else out.read_all()
-
-
-# ── ClickHouse over HTTP, as Arrow ───────────────────────────────────────────
-
-class ClickHouseArrow:
-    """ClickHouse's arrow_reader: query results as ArrowStream over HTTP."""
-
-    def __init__(self, url: str):
-        import sqlalchemy as sa
-        u = sa.engine.make_url(url)
-        proto = "https" if u.query.get("protocol") == "https" else "http"
-        self.base = f"{proto}://{u.host}:{u.port or (8443 if proto == 'https' else 8123)}/"
-        self.auth = (u.username or "default", str(u.password or ""))
-        self.database = u.database or "default"
-
-    def arrow(self, query: str) -> pa.Table:
-        import httpx
-        r = httpx.post(self.base, auth=self.auth, timeout=3600,
-                       params={"database": self.database},
-                       content=f"{query}\nFORMAT ArrowStream".encode())
-        if r.status_code != 200:
-            raise FastReadError(f"ClickHouse: {r.text.strip()[:500]}")
-        if not r.content:
-            return pa.table({})
-        with pa.ipc.open_stream(r.content) as reader:
-            return reader.read_all()
-
-    def stream(self, query: str):
-        return _ch_stream(self, query)
-
-
-_ClickHouse = ClickHouseArrow
-
 
 
 # ── Partitioning ─────────────────────────────────────────────────────────────
@@ -322,7 +291,7 @@ def _cx_stream(uri: str, query: str, partition_on=None, rng=None, partitions: in
     yield from cx.read_sql(uri, query, return_type="arrow_stream", batch_size=STREAM_BATCH_ROWS, **kwargs)
 
 
-class _Chunks(io.RawIOBase):
+class ChunkReader(io.RawIOBase):
     """File-like view of an iterator of bytes chunks (an HTTP response body)."""
     def __init__(self, it):
         self.it, self.buf = it, b""
@@ -339,19 +308,6 @@ class _Chunks(io.RawIOBase):
         n = min(len(b), len(self.buf))
         b[:n], self.buf = self.buf[:n], self.buf[n:]
         return n
-
-
-def _ch_stream(ch: "_ClickHouse", query: str):
-    import httpx
-    with httpx.Client(auth=ch.auth, timeout=3600) as client:
-        with client.stream("POST", ch.base, params={"database": ch.database},
-                           content=f"{query}\nFORMAT ArrowStream".encode()) as r:
-            if r.status_code != 200:
-                raise FastReadError(f"ClickHouse: {r.read().decode(errors='replace').strip()[:500]}")
-            body = io.BufferedReader(_Chunks(r.iter_bytes(1 << 20)), 1 << 20)
-            if not body.peek(1):
-                return                                   # empty result: no stream at all
-            yield from pa.ipc.open_stream(body)
 
 
 def _parallel(gens: list, queue_size: int = 8):
@@ -537,3 +493,6 @@ def record(info: dict) -> None:
     reads = _node_reads.get()
     if reads is not None:
         reads.append(info)
+
+
+_Chunks = ChunkReader

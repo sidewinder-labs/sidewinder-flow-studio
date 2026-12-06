@@ -36,7 +36,27 @@ def test_no_hand_written_dialect_branches_are_left():
     assert not found, "Move these into app/connectors/builtin.py hooks:\n" + "\n".join(found)
 
 
-def test_every_builtin_type_builds_its_url():
+def test_the_core_registers_only_the_core_types():
+    core = {t.dialect for t in connectors.all_types() if t.source == "builtin"}
+    assert core == {"postgresql", "mysql", "sqlite", "mssql", "starrocks", "doris"}
+    from app.connectors.moved import MOVED
+    assert not core & set(MOVED)
+    packs = {t.dialect: t.source for t in connectors.all_types() if t.dialect in MOVED}
+    assert packs == {d: f"pack:{p}" for d, (p, _) in MOVED.items()}         # each where MOVED says
+
+
+def test_a_moved_type_without_its_pack_names_the_pack():
+    msg = connectors.missing_message("wh", "sfs_never_registered")
+    assert "Install the connector that provides it" in msg
+    saved = connectors.TYPES.pop("druid")
+    try:
+        msg = connectors.missing_message("lake", "druid")
+        assert "needs the Apache Druid connector" in msg and "connector-druid" in msg
+    finally:
+        connectors.TYPES["druid"] = saved
+
+
+def test_every_type_builds_its_url():
     v = ConnView(host="h", port=None, database="db", username="u", password="p@ss", extras={})
     urls = {t.dialect: t.url(v) for t in connectors.all_types() if t.url}
     assert urls["postgresql"] == "postgresql+psycopg://u:p%40ss@h/db"

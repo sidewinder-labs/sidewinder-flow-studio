@@ -301,7 +301,8 @@ def list_engines() -> list[dict]:
 # to RegistryAPI, the engine and connection-type hooks, or the helpers node
 # code relies on (docs/PLUGINS.md lists what counts); the minor number when
 # something is added. Plugins can check it: api.PLUGIN_API_VERSION >= (2, 1).
-PLUGIN_API_VERSION = (2, 1)
+# 2.3 added app.connectors.kit, what connector packs build on.
+PLUGIN_API_VERSION = (2, 3)
 
 
 class RegistryAPI:

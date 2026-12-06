@@ -375,7 +375,7 @@ def test_a_connector_pack_declares_what_it_provides_and_fits_later_releases(env)
 
 def test_a_pack_needing_a_newer_plugin_api_is_refused(env, monkeypatch):
     z = build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR.replace(">=2.1,<3", ">=2.5"), dep=False), sfs="2.1")
-    with pytest.raises(PackError, match="needs plugin API >=2.5, this SFS has 2.1"):
+    with pytest.raises(PackError, match="needs plugin API >=2.5, this SFS has 2.3"):
         store.install_zip(z, "2.2.0")
 
 

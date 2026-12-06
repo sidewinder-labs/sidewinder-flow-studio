@@ -108,3 +108,5 @@ def register(api):
                     "relative to the lakehouse (a bare name is under Tables/).",
         url=url, storage_options=storage_options, write_options=write_options, test=test,
         requires=("deltalake",), hints=HINTS)
+    from sfs_plugin_connector_onelake import adls        # Azure Data Lake, built into SFS before 2.3
+    adls.register(api)

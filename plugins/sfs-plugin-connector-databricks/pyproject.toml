@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=75.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sfs-plugin-connector-databricks"
+version = "1.0.0"
+description = "Databricks connector for Sidewinder Flow Studio"
+requires-python = ">=3.11"
+license = { text = "AGPL-3.0-or-later" }
+dependencies = ["databricks-sql-connector>=3.4", "databricks-sqlalchemy>=1.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.entry-points."sfs.plugins"]
+connector-databricks = "sfs_plugin_connector_databricks.plugin:register"
+
+# What the catalog and SFS read: a connector, the connection types it brings,
+# and the plugin API it needs (it keeps fitting SFS releases within that range)
+[tool.sfs]
+category = "connector"
+connection_types = ["databricks"]
+requires_api = ">=2.3,<3"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["sfs_plugin_connector_databricks*"]

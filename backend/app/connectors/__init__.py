@@ -233,7 +233,11 @@ def missing_message(name: str, dialect: str) -> str:
     if t is not None:
         ok, why = t.available()
         if not ok:
-            return (f"Connection '{name}' is a {t.label} connection, which {why}. "
-                    "It is in the Docker image with all connectors.")
+            return f"Connection '{name}' is a {t.label} connection, which {why}."
+    from app.connectors.moved import MOVED
+    if dialect in MOVED:
+        pack, label = MOVED[dialect]
+        return (f"Connection '{name}' is a {label} connection, which needs the {label} connector. "
+                f"Install it from the Plugins menu ({pack}).")
     return (f"Connection '{name}' uses '{dialect}', a connection type this SFS doesn't have. "
             "Install the connector that provides it from the Plugins menu.")

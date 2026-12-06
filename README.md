@@ -43,9 +43,10 @@ freely in the same flow.
 **Engines** (per node) — pandas · Polars (lazy/streaming) · DuckDB (SQL over Arrow) ·
 SQL pushdown (SQLGlot dialect transpilation) · Ibis pushdown
 
-**Connectors** (all free) — PostgreSQL, MySQL, SQLite, SQL Server, Oracle, Druid,
-Snowflake, BigQuery, Redshift, ClickHouse, StarRocks, Doris, Trino, Databricks,
-Azure Data Lake, Delta Lake, Apache Iceberg
+**Connectors** (all free) — built in: PostgreSQL, MySQL/MariaDB, StarRocks, Doris,
+SQL Server, SQLite, Delta Lake, Apache Iceberg. From the plugin catalog: ClickHouse,
+Trino, Oracle, Druid, Snowflake, BigQuery, Redshift, Databricks, Azure Data Lake,
+Microsoft OneLake
 
 **Nodes** — Trigger (manual/cron) · Processor · **Router** (conditional branching) ·
 Stop/Tap · Table View · Chart · Profile (column stats) · Explore ·

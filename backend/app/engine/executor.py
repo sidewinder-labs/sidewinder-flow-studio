@@ -33,7 +33,7 @@ from app.engine.registry import (
     EngineSpec, EngineContext, register_engine, get_engine_spec,
 )
 from app.core.ws_manager import ws_manager
-from app.connectors.bulk import _ch_ident, _ch_type, _pg_type, _qident  # noqa: F401 — re-exported
+from app.connectors.bulk import _pg_type, _qident  # noqa: F401 — re-exported
 
 
 # ── DAG utilities ─────────────────────────────────────────────────────────────

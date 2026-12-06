@@ -1,5 +1,30 @@
+import importlib
 import os
+import sys
+from pathlib import Path
+
+import pytest
 
 # Most tests call the API without signing in. Sign-in has its own tests
 # (test_auth.py), which turn it on.
 os.environ.setdefault("SFS_AUTH", "none")
+
+PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def connector_packs():
+    """The official connector packs, registered from their source the way SFS
+    loads an installed pack, so tests of Explore, fast_read and the like can
+    use ClickHouse or Trino types. Registration needs no driver; the types'
+    drivers are only needed by tests that connect."""
+    from app import connectors
+    from app.engine.registry import RegistryAPI
+    connectors._ensure()
+    for d in sorted(PLUGINS.glob("sfs-plugin-connector-*")):
+        pid = d.name.removeprefix("sfs-plugin-")
+        if str(d) not in sys.path:
+            sys.path.insert(0, str(d))
+        plugin = importlib.import_module(f"sfs_plugin_{pid.replace('-', '_')}.plugin")
+        plugin.register(RegistryAPI(source=f"pack:{pid}"))
+    yield

@@ -15,7 +15,7 @@ Download the installer from [sidewinderlabs.dev/download](https://sidewinderlabs
 
 - **Data** lives in the OS app-data folder (Linux: `~/.local/share/dev.sidewinderlabs.flowstudio/`, Windows: `%APPDATA%\dev.sidewinderlabs.flowstudio\`). About (click the FS logo) → *Where is my data* opens it.
 - **Back up `secret.key`** in that folder: it encrypts your saved connection passwords.
-- **Drivers built in**: PostgreSQL, MySQL/MariaDB (and StarRocks, Doris), SQL Server, Oracle, ClickHouse, Trino and SQLite. Snowflake, BigQuery, Redshift, Databricks, Druid, Azure Data Lake, Delta and Iceberg need Docker.
+- **Drivers built in**: PostgreSQL, MySQL/MariaDB (and StarRocks, Doris), SQL Server and SQLite. ClickHouse, Trino, Oracle, Druid, Snowflake, BigQuery, Redshift, Databricks and Azure (OneLake, Data Lake) are free connector packs: **Plugins → Find more connectors**, or *Install from file* on a machine without internet. Delta and Iceberg in node code need Docker.
 - **Plugins built in**: curve fitting, IBM Planning Analytics (TM1), Power BI refresh.
 - **Settings** (the optional variables listed under [Settings](#settings)) go in a `.env` file in the data folder.
 - A database on your own computer is at `localhost`.
@@ -106,35 +106,43 @@ curl -H "Authorization: Bearer sfs_…" http://localhost:8080/api/projects/
 
 ### Choosing drivers
 
-The backend image installs the drivers named in the `SFS_EXTRAS` build setting. It defaults to `all-connectors,pushdown`: every warehouse driver plus the SQL and Ibis engines. For a smaller image, set it in `.env` and rebuild:
+Connectors come from two build settings in `.env`:
+
+- **`SFS_PLUGINS`**: the plugins built into the image. Its default, `curvefit,tm1,powerbi,connectors`, includes every connector pack (`connectors` stands for all of them): ClickHouse, Trino, Oracle, Druid, Snowflake, BigQuery, Redshift, Databricks and Azure (OneLake, Data Lake). Until 2.3 these were part of SFS itself; they stay in the default for 2.3 and 2.4, so a rebuilt server keeps every connection working.
+- **`SFS_EXTRAS`**: drivers for the built-in types and optional engines. Its default, `all-connectors,pushdown`, covers everything below.
+
+For a smaller image, name only the connector packs you use, or install them at start-up instead (`SFS_INSTALL_PACKS`, below):
 
 ```ini
-SFS_EXTRAS=trino,pushdown     # comma-separated, from the list below
-SFS_EXTRAS=                   # core engines only (pandas, polars, duckdb)
+SFS_PLUGINS=curvefit,connector-clickhouse,connector-trino
+SFS_EXTRAS=mysql,fastread,pushdown
 ```
 
 | Extra | Adds |
 |---|---|
-| `snowflake` | Snowflake |
-| `bigquery` | BigQuery |
-| `clickhouse` | ClickHouse |
-| `redshift` | Redshift |
 | `mssql` | SQL Server (`pyodbc`; also needs the OS-level Microsoft ODBC Driver 18) |
-| `oracle` | Oracle (thin mode; no Oracle client needed) |
 | `mysql` | MySQL, StarRocks, Doris |
-| `druid` | Druid |
-| `trino` | Trino |
-| `databricks` | Databricks SQL |
-| `adls` | Azure Data Lake storage |
 | `deltalake`, `iceberg` | `read_delta()` / `read_iceberg()` in node code |
 | `fastread` | ConnectorX, the fastest path for `fast_read` and the Database read node |
 | `pushdown` | the SQL ⚡ and Ibis ⚡ engines |
-| `all-connectors` | every driver above |
+| `all-connectors` | every extra above except `pushdown` |
 
-PostgreSQL and SQLite work without an extra. The build log prints which drivers made it into the image:
+| Connector pack | Connection type |
+|---|---|
+| `connector-clickhouse` | ClickHouse |
+| `connector-trino` | Trino |
+| `connector-oracle` | Oracle (thin mode; no Oracle client needed) |
+| `connector-druid` | Apache Druid |
+| `connector-snowflake` | Snowflake |
+| `connector-bigquery` | BigQuery |
+| `connector-redshift` | Amazon Redshift |
+| `connector-databricks` | Databricks SQL |
+| `connector-onelake` | Azure Data Lake and Microsoft OneLake |
+
+PostgreSQL and SQLite work without an extra. The build log prints each connection type the image has and whether its driver imports:
 
 ```
-SFS drivers: 14/15 ok: snowflake bigquery clickhouse ... ibis | missing: mssql
+SFS drivers: 22/22 ok: postgresql mysql sqlite mssql ... clickhouse trino ... ibis | missing: -
 ```
 
 Then rebuild: `docker compose up --build -d` (or `docker compose -f docker-compose.single.yml up --build -d`).

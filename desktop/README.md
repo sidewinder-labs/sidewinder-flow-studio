@@ -110,7 +110,7 @@ environment (a clean one keeps the bundle small).
 cd frontend && npm install && npm run build && cd ..
 
 # 2. the backend sidecar (dist/sfs-backend/)
-python -m pip install -c locks/requirements.lock "./backend[pushdown,fastread,clickhouse,mysql,oracle,trino,mssql]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi pyinstaller
+python -m pip install -c locks/requirements.lock "./backend[pushdown,fastread,mysql,mssql]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi pyinstaller
 cd desktop/sidecar && pyinstaller --noconfirm sfs-backend.spec && cd ../..
 
 # 3. check it, then build the app and installers (AppImage, .deb) in
@@ -127,8 +127,9 @@ the shell with `cargo build` in `src-tauri/` and point it at the sidecar with
 ## What is and isn't included
 
 Bundled: the pandas, Polars, DuckDB, SQL and Ibis engines; database drivers for
-PostgreSQL, MySQL/MariaDB (and StarRocks, Doris), SQL Server, Oracle (thin
-mode), ClickHouse, Trino and SQLite; `fast_read` with ConnectorX; Explore
+PostgreSQL, MySQL/MariaDB (and StarRocks, Doris), SQL Server and SQLite (every
+other database is a connector pack from the Plugins menu; SQLAlchemy's own
+dialect modules are all bundled, as packs build on them); `fast_read` with ConnectorX; Explore
 (including live queries on a connection, through SQLGlot); the curve-fitting
 plugin; and the libraries node code commonly imports (NumPy, pandas, PyArrow,
 SciPy, matplotlib, seaborn, Plotly, Polars, DuckDB, SQLGlot, Ibis). Node code

@@ -27,8 +27,8 @@ WORKDIR /app
 
 # Copy the backend, then install it as a regular (non-editable) package —
 # editable installs are for local dev and behave inconsistently in containers.
-# Connector drivers and the pushdown engines are optional extras in pyproject.toml.
-# Override with --build-arg SFS_EXTRAS=trino,pushdown (or SFS_EXTRAS= for core only).
+# Drivers for the built-in types and the pushdown engines are optional extras in
+# pyproject.toml. Override with --build-arg SFS_EXTRAS=mysql,pushdown (or SFS_EXTRAS= for core only).
 # Versions come from locks/requirements.lock (a pip constraints file), so the
 # same commit builds the same image on any day; pyproject.toml only states ranges.
 ARG SFS_EXTRAS=all-connectors,pushdown
@@ -37,12 +37,19 @@ COPY scripts/check_lock.py /opt/sfs-lock/check_lock.py
 COPY backend/ .
 RUN pip install --no-cache-dir -c /opt/sfs-lock/requirements.lock ".${SFS_EXTRAS:+[$SFS_EXTRAS]}"
 
-# Plugins from plugins/, by short name (sfs-plugin-<name>), comma-separated.
-# Override with --build-arg SFS_PLUGINS=curvefit,sklearn (or SFS_PLUGINS= for none).
-ARG SFS_PLUGINS=curvefit,tm1,powerbi
+# Plugins from plugins/, by short name (sfs-plugin-<name>), comma-separated;
+# "connectors" means every connector pack (ClickHouse, Trino, Oracle, Druid,
+# Snowflake, BigQuery, Redshift, Databricks, Azure). Until 2.3 those drivers
+# were built in; they're in the default for 2.3 and 2.4 so a rebuilt server
+# keeps every connection working. For a core image, leave "connectors" out and
+# name only the packs you use (connector-clickhouse,…) here or in
+# SFS_INSTALL_PACKS. Override with --build-arg SFS_PLUGINS=… (empty: none).
+ARG SFS_PLUGINS=curvefit,tm1,powerbi,connectors
 COPY plugins/ /opt/sfs-plugins/
 RUN for p in $(echo "$SFS_PLUGINS" | tr ',' ' '); do \
-      pip install --no-cache-dir -c /opt/sfs-lock/requirements.lock "/opt/sfs-plugins/sfs-plugin-$p" || exit 1; \
+      if [ "$p" = connectors ]; then dirs=$(ls -d /opt/sfs-plugins/sfs-plugin-connector-*); \
+      else dirs="/opt/sfs-plugins/sfs-plugin-$p"; fi; \
+      pip install --no-cache-dir -c /opt/sfs-lock/requirements.lock $dirs || exit 1; \
     done
 
 # Fail the build if anything installed differs from the lock.

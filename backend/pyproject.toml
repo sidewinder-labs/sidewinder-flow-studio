@@ -41,23 +41,16 @@ dev = [
     "pytest-asyncio>=0.24.0",
 ]
 
-# ── Database / warehouse connectors (install only what you need) ──
-snowflake  = ["snowflake-sqlalchemy>=1.6", "snowflake-connector-python>=3.10"]
-bigquery   = ["sqlalchemy-bigquery>=1.11", "google-cloud-bigquery>=3.25"]
-clickhouse = ["clickhouse-sqlalchemy>=0.3"]
-redshift   = ["sqlalchemy-redshift>=0.8", "psycopg2-binary>=2.9"]
+# ── Drivers for the built-in connection types (install only what you need) ──
+# Every other database is a connector pack (plugins/sfs-plugin-connector-*),
+# installed from the Plugins menu or, in Docker, built in with SFS_PLUGINS.
 mssql      = ["pyodbc>=5.1"]
-oracle     = ["oracledb>=2.4"]
 mysql      = ["pymysql>=1.1"]
-druid      = ["pydruid>=0.6"]
-adls       = ["adlfs>=2024.7"]
-trino      = ["trino[sqlalchemy]>=0.330"]
-databricks = ["databricks-sql-connector>=3.4", "databricks-sqlalchemy>=1.0"]
 starrocks  = ["pymysql>=1.1"]
 doris      = ["pymysql>=1.1"]
 # fast_read: parallel reads straight into Arrow (falls back to SQLAlchemy without it)
 fastread   = ["connectorx>=0.4"]
-# Table formats read directly (engine-less)
+# Table formats read directly (engine-less): read_delta / write_delta, read_iceberg
 deltalake  = ["deltalake>=0.19"]
 iceberg    = ["pyiceberg>=0.7"]
 
@@ -66,17 +59,11 @@ pushdown   = ["sqlglot>=25.0", "ibis-framework>=9.0", "pyarrow-hotfix>=0.6"]
 # Former name of `pushdown`, kept so existing SFS_EXTRAS values keep working.
 enterprise = ["sqlglot>=25.0", "ibis-framework>=9.0", "pyarrow-hotfix>=0.6"]
 
-# ── Everything at once ──
+# ── Everything the core can use at once ──
+# Until 2.3 this also held every database driver; those came with their
+# connector packs since. Kept so SFS_EXTRAS=all-connectors keeps building.
 all-connectors = [
-    "snowflake-sqlalchemy>=1.6", "snowflake-connector-python>=3.10",
-    "sqlalchemy-bigquery>=1.11", "google-cloud-bigquery>=3.25",
-    "clickhouse-sqlalchemy>=0.3",
-    "sqlalchemy-redshift>=0.8", "psycopg2-binary>=2.9",
-    "pyodbc>=5.1", "oracledb>=2.4", "pymysql>=1.1", "pydruid>=0.6", "adlfs>=2024.7",
-    "trino[sqlalchemy]>=0.330",
-    "databricks-sql-connector>=3.4", "databricks-sqlalchemy>=1.0",
-    "deltalake>=0.19", "pyiceberg>=0.7",
-    "connectorx>=0.4",
+    "pyodbc>=5.1", "pymysql>=1.1", "connectorx>=0.4", "deltalake>=0.19", "pyiceberg>=0.7",
 ]
 
 [tool.setuptools.packages.find]

@@ -10,10 +10,12 @@ package that registers one or more execution engines through the
 | [sfs-plugin-curvefit](sfs-plugin-curvefit) | `Curve fit`, `Evaluate model` (lmfit), chart template *Fit with residuals* | in the desktop app and Docker images; see [docs/CURVE_FITTING.md](../docs/CURVE_FITTING.md) |
 | [sfs-plugin-tm1](sfs-plugin-tm1) | `TM1 read`, `TM1 load` (TM1py), connection type `tm1` | in the desktop app and Docker images |
 | [sfs-plugin-powerbi](sfs-plugin-powerbi) | `Power BI refresh` (enhanced refresh API), connection type `powerbi` | in the desktop app and Docker images |
+| `sfs-plugin-connector-*` | connection types: [clickhouse](sfs-plugin-connector-clickhouse), [trino](sfs-plugin-connector-trino), [oracle](sfs-plugin-connector-oracle), [druid](sfs-plugin-connector-druid), [snowflake](sfs-plugin-connector-snowflake), [bigquery](sfs-plugin-connector-bigquery), [redshift](sfs-plugin-connector-redshift), [databricks](sfs-plugin-connector-databricks), [onelake and adls](sfs-plugin-connector-onelake) | free packs from the Plugins menu; in the Docker images by default (`SFS_PLUGINS=…,connectors`) |
 
 ## Installing
 
-The desktop app and the Docker images include **curvefit**, **tm1** and **powerbi**;
+The desktop app and the Docker images include **curvefit**, **tm1** and **powerbi**
+(and the Docker images every connector pack);
 newer versions and other official plugins install from the **Plugins** menu
 (signed packs, see [docs/PLUGINS.md](../docs/PLUGINS.md#official-plugin-packs)).
 To build one into a Docker image instead, list it in `SFS_PLUGINS` in `.env`

@@ -105,3 +105,22 @@ def _local_open(real_init):
         seen_uris.append(uri)
         real_init(self, uri, *a, **kw)
     return init
+
+
+def test_adls_registers_with_its_options():
+    pytest.importorskip("app.connectors", reason="needs the SFS backend installed")
+    from app import connectors
+    from app.connectors import ConnView
+    from app.engine.registry import RegistryAPI
+    connectors._ensure()
+    for d in ("onelake", "adls"):
+        connectors.TYPES.pop(d, None)
+    try:
+        ol.register(RegistryAPI(source="pack:connector-onelake"))
+        t = connectors.get("adls")
+        v = ConnView(host="acct", database="c", password="key", extras={"sas_token": "s", "unused": "x"})
+        assert t.kind == "storage" and t.url(v) == "adls://acct/c"
+        assert t.storage_options(v) == {"account_name": "acct", "account_key": "key", "sas_token": "s"}
+    finally:
+        for d in ("onelake", "adls"):
+            connectors.TYPES.pop(d, None)

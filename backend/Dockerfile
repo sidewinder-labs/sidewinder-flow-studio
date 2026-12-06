@@ -15,8 +15,8 @@ WORKDIR /app
 # package. A regular install reliably resolves and installs every dependency
 # declared in pyproject.toml; editable (-e) installs are for local dev and can
 # behave inconsistently inside containers.
-# Connector drivers and the pushdown engines are optional extras in pyproject.toml.
-# Override with --build-arg SFS_EXTRAS=trino,pushdown (or SFS_EXTRAS= for core only).
+# Drivers for the built-in types and the pushdown engines are optional extras in
+# pyproject.toml. Override with --build-arg SFS_EXTRAS=mysql,pushdown (or SFS_EXTRAS= for core only).
 # The build context is the repository root (so plugins/ is visible):
 #   docker build -f backend/Dockerfile .
 # Versions come from locks/requirements.lock (a pip constraints file), so the
@@ -27,12 +27,19 @@ COPY scripts/check_lock.py /opt/sfs-lock/check_lock.py
 COPY backend/ .
 RUN pip install --no-cache-dir -c /opt/sfs-lock/requirements.lock ".${SFS_EXTRAS:+[$SFS_EXTRAS]}"
 
-# Plugins from plugins/, by short name (sfs-plugin-<name>), comma-separated.
-# Override with --build-arg SFS_PLUGINS=curvefit,sklearn (or SFS_PLUGINS= for none).
-ARG SFS_PLUGINS=curvefit,tm1,powerbi,connector-onelake
+# Plugins from plugins/, by short name (sfs-plugin-<name>), comma-separated;
+# "connectors" means every connector pack (ClickHouse, Trino, Oracle, Druid,
+# Snowflake, BigQuery, Redshift, Databricks, Azure). Until 2.3 those drivers
+# were built in; they're in the default for 2.3 and 2.4 so a rebuilt server
+# keeps every connection working. For a core image, leave "connectors" out and
+# name only the packs you use (connector-clickhouse,…) here or in
+# SFS_INSTALL_PACKS. Override with --build-arg SFS_PLUGINS=… (empty: none).
+ARG SFS_PLUGINS=curvefit,tm1,powerbi,connectors
 COPY plugins/ /opt/sfs-plugins/
 RUN for p in $(echo "$SFS_PLUGINS" | tr ',' ' '); do \
-      pip install --no-cache-dir -c /opt/sfs-lock/requirements.lock "/opt/sfs-plugins/sfs-plugin-$p" || exit 1; \
+      if [ "$p" = connectors ]; then dirs=$(ls -d /opt/sfs-plugins/sfs-plugin-connector-*); \
+      else dirs="/opt/sfs-plugins/sfs-plugin-$p"; fi; \
+      pip install --no-cache-dir -c /opt/sfs-lock/requirements.lock $dirs || exit 1; \
     done
 
 # httpx is sometimes skipped by pip's resolver as "already satisfied" in slim

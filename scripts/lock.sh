@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Regenerate locks/requirements.lock: every package the Docker images, the
-# desktop app and CI install, pinned for Python 3.13 on Linux, Windows and macOS.
+# desktop app, CI and the official plugin packs install, pinned for Python 3.13
+# on Linux, Windows and macOS. The packs are resolved together with the app, so
+# no two packs ever pin a library at different versions (packs are built with
+# this lock as constraints; app/packs/store.py refuses clashes at install).
 #
 #   scripts/lock.sh              re-resolve, keeping current pins where still valid
 #   scripts/lock.sh --upgrade    move everything to the newest allowed versions
@@ -17,7 +20,7 @@ uv pip compile --universal --python-version 3.13 --all-extras --quiet \
   plugins/sfs-plugin-sklearn/pyproject.toml \
   plugins/sfs-plugin-tm1/pyproject.toml \
   plugins/sfs-plugin-powerbi/pyproject.toml \
-  plugins/sfs-plugin-connector-onelake/pyproject.toml \
+  plugins/sfs-plugin-connector-*/pyproject.toml \
   locks/tools.in \
   -o locks/requirements.lock "$@"
 echo "locks/requirements.lock: $(grep -cE '^[a-z0-9]' locks/requirements.lock) packages"

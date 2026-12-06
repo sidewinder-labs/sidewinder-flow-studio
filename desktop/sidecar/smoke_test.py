@@ -136,12 +136,16 @@ def main(exe: str) -> None:
                         'df = arrow.to_pandas()'}),
             # Bundled database drivers: building an engine loads the dialect and its
             # driver (no server needed). pyodbc also needs libodbc on Linux.
+            # Connector packs build on SQLAlchemy's own dialect modules, so those
+            # must all be in the bundle even though their drivers come with packs.
             node("drivers", {"engine": "pandas", "code":
-                             'urls = ["clickhouse+http://u:p@h:8123/default", "mysql+pymysql://u:p@h/db",\n'
-                             '        "oracle+oracledb://u:p@h:1521/?service_name=x", "trino://u@h:8080/hive",\n'
+                             'urls = ["mysql+pymysql://u:p@h/db",\n'
                              '        "mssql+pyodbc://u:p@h:1433/db?driver=ODBC+Driver+18+for+SQL+Server"]\n'
                              'for u in urls:\n'
                              '    sa.create_engine(u).dialect.import_dbapi()\n'
+                             'import importlib\n'
+                             'for m in ("oracle.oracledb", "postgresql.psycopg2", "mssql.pyodbc", "mysql.pymysql"):\n'
+                             '    importlib.import_module("sqlalchemy.dialects." + m)\n'
                              'df = pd.DataFrame({"drivers": [len(urls)]})'}),
         ]
         flow["edges"] += [edge(trig, "drivers"), edge(trig, "plain"), edge("plain", "gen"), edge("gen", "duck"), edge("duck", "pol"), edge(trig, "sql"), edge("sql", "fr")]

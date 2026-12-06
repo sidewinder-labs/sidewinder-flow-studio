@@ -1,15 +1,21 @@
-"""Print a one-line summary of which optional connector drivers and enterprise
-engines are importable. Run at Docker build time so a missing driver shows up
-in the build log instead of as a failed connection test in the UI."""
-import importlib
+"""Print a one-line summary of the connection types this image has and whether
+each one's driver imports, plus the optional libraries. Run at Docker build
+time so a missing driver shows up in the build log instead of as a failed
+connection test in the UI.
 
-MODULES = {
-    "snowflake": "snowflake.sqlalchemy", "bigquery": "sqlalchemy_bigquery",
-    "clickhouse": "clickhouse_sqlalchemy", "redshift": "sqlalchemy_redshift",
-    "mssql": "pyodbc", "oracle": "oracledb", "mysql": "pymysql", "druid": "pydruid",
-    "adls": "adlfs", "trino": "trino.sqlalchemy", "databricks": "databricks.sql",
-    "deltalake": "deltalake", "iceberg": "pyiceberg", "sqlglot": "sqlglot", "ibis": "ibis",
-}
+The types come from the registry: the built-in ones and those of the
+connector packs built into the image (SFS_PLUGINS), so nothing here lists
+databases by hand."""
+import importlib
+import logging
+
+logging.disable(logging.WARNING)
+
+from app import connectors                    # noqa: E402
+from app.engine.registry import load_plugins  # noqa: E402
+
+LIBRARIES = {"fastread": "connectorx", "deltalake": "deltalake", "iceberg": "pyiceberg",
+             "sqlglot": "sqlglot", "ibis": "ibis"}
 
 
 def importable(module: str) -> bool:
@@ -20,7 +26,10 @@ def importable(module: str) -> bool:
         return False
 
 
-ok = [name for name, mod in MODULES.items() if importable(mod)]
-missing = [name for name in MODULES if name not in ok]
-print(f"SFS drivers: {len(ok)}/{len(MODULES)} ok: {' '.join(ok) or '-'}"
+load_plugins()
+status = {t.dialect: t.available()[0] for t in connectors.all_types()}
+status |= {name: importable(mod) for name, mod in LIBRARIES.items()}
+ok = [n for n, good in status.items() if good]
+missing = [n for n, good in status.items() if not good]
+print(f"SFS drivers: {len(ok)}/{len(status)} ok: {' '.join(ok) or '-'}"
       f" | missing: {' '.join(missing) or '-'}")

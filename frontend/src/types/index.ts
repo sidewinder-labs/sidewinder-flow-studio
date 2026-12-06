@@ -134,7 +134,8 @@ export type WsEvent =
 export type NodeStatus = 'idle' | 'running' | 'ok' | 'error' | 'stopped' | 'blocked'
 
 export interface FastReadInfo {
-  path: 'connectorx' | 'clickhouse-arrow' | 'sqlalchemy'
+  // connectorx, sqlalchemy, or a connector pack's own reader (its reader_name)
+  path: string
   rows: number
   queries: number
   partitions: number

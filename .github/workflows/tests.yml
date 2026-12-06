@@ -59,9 +59,15 @@ jobs:
         working-directory: backend
         run: python -m pytest -q
 
-      - name: Plugin tests (curve fitting, TM1, Power BI, OneLake)
+      - name: Plugin tests (curve fitting, TM1, Power BI)
         run: |
-          for p in curvefit tm1 powerbi connector-onelake; do (cd plugins/sfs-plugin-$p && python -m pytest -q) || exit 1; done
+          for p in curvefit tm1 powerbi; do (cd plugins/sfs-plugin-$p && python -m pytest -q) || exit 1; done
+
+      # Connector packs from source (PYTHONPATH=.): registration, URLs and hooks.
+      # Their drivers come with the packs, and only tests that connect need them.
+      - name: Connector pack tests
+        run: |
+          for d in plugins/sfs-plugin-connector-*; do (cd $d && PYTHONPATH=. python -m pytest -q) || exit 1; done
 
   frontend:
     name: Frontend (typecheck and build)

@@ -397,9 +397,9 @@ const OUTPUT_NODE_TYPES = new Set(['table_out', 'chart_out', 'stop'])
 
 // ── Main OutputPanel ──────────────────────────────────────────────────────────
 
+// A connector pack's own reader shows under its reader_name (e.g. clickhouse-arrow)
 const READ_PATH: Record<string, string> = {
   connectorx: 'ConnectorX',
-  'clickhouse-arrow': 'ClickHouse Arrow',
   sqlalchemy: 'SQLAlchemy',
 }
 

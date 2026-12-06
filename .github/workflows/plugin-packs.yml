@@ -26,7 +26,7 @@ on:
         required: true
       plugins:
         description: "Plugins, by short name"
-        default: "curvefit,tm1,powerbi,connector-onelake"
+        default: "curvefit,tm1,powerbi,connector-onelake,connector-clickhouse,connector-trino,connector-oracle,connector-druid,connector-snowflake,connector-bigquery,connector-redshift,connector-databricks"
 
 permissions:
   contents: read
@@ -40,9 +40,9 @@ jobs:
       matrix:
         include:
           - { target: desktop-windows-x64, os: windows-2022, install: desktop,
-              extras: "pushdown,fastread,clickhouse,mysql,oracle,trino,mssql" }
+              extras: "pushdown,fastread,mysql,mssql" }
           - { target: desktop-linux-x64, os: ubuntu-22.04, install: desktop,
-              extras: "pushdown,fastread,clickhouse,mysql,oracle,trino,mssql" }
+              extras: "pushdown,fastread,mysql,mssql" }
           - { target: server-linux-x64, os: ubuntu-latest, install: docker,
               extras: "all-connectors,pushdown" }
     steps:

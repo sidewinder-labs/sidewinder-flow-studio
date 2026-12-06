@@ -457,9 +457,10 @@ Real examples: `plugins/sfs-plugin-tm1` and `plugins/sfs-plugin-powerbi`.
 A database SFS doesn't know yet is a connection type with `kind="sql"` (or
 `kind="storage"` for a file or table store). It uses the standard connection
 fields (host, port, database, user, password, extra options), so it declares
-**hints** instead of fields. The built-in types (PostgreSQL, ClickHouse, Azure
-Data Lake…) are registered exactly this way, in `app/connectors/builtin.py`:
-read them as examples.
+**hints** instead of fields. The built-in types (PostgreSQL, MySQL, SQL
+Server…) are registered exactly this way, in `app/connectors/builtin.py`, and
+so are the official connector packs in `plugins/sfs-plugin-connector-*`:
+read them as examples. `sfs-plugin-connector-clickhouse` uses every hook.
 
 ```python
 def register(api):
@@ -500,13 +501,44 @@ needs: every other capability has a baseline, and a hook only makes it faster.
 - **A connection whose type isn't installed** is kept: the editor marks it
   *not installed*, and only nodes that use it fail, naming the connector.
 
+### What a connector pack builds on: `app.connectors.kit`
+
+Import SFS's side of a connector from `app.connectors.kit` only. Anything else
+in SFS may move between releases; the kit is part of the plugin API.
+
+| Name | For |
+|---|---|
+| `ConnView` | what `url`, `test`, `storage_options` and `write_options` receive |
+| `options(v)`, `userinfo(v)`, `hostinfo(v, port)`, `database_path(v)`, `query(params)` | building a URL: extras without blanks, `user:pw@` URL-quoted, `host:port` with a default, `/db`, `?a=1` |
+| `generic(driver, port)` | a whole `url` hook for `driver://user:pw@host:port/db?options` |
+| `ExploreHooks`, `MEDIAN_UNSUPPORTED` | the `explore=` hook |
+| `WriteJob`, `prepare_table(job)`, `executemany(job, engine, sql, setup=None)`, `arrow_rows(batch)` | a `bulk_write` hook: create or recreate the table, then every batch through the driver's executemany in one transaction |
+| `FastReadError`, `ChunkReader` | an `arrow_reader`: raise the database's own message; turn an HTTP body's chunks into a file for `pyarrow.ipc.open_stream` |
+
+```python
+from app.connectors import kit
+
+def bulk_write(job: kit.WriteJob) -> int:          # Oracle's, in full
+    eng = kit.prepare_table(job)
+    cols = job.arrow_schema.names
+    return kit.executemany(job, eng, f"INSERT INTO {job.table} ({', '.join(cols)}) "
+                                     f"VALUES ({', '.join(f':{i + 1}' for i in range(len(cols)))})")
+```
+
+A pack using the kit declares `requires_api = ">=2.3,<3"`.
+
 ### Plugin API version
 
-`api.PLUGIN_API_VERSION` is `(2, 1)`. The minor number grows when something is
+`api.PLUGIN_API_VERSION` is `(2, 3)`. The minor number grows when something is
 added; the major number changes only on a breaking change to `RegistryAPI`,
-the engine or connection-type hooks, `WriteJob`, `ConnView`, `ExploreHooks`, or
-the helpers node code relies on. A plugin that needs a hook added in 2.1 checks
-`getattr(api, "PLUGIN_API_VERSION", (2, 0)) >= (2, 1)`.
+the engine or connection-type hooks, `app.connectors.kit`, or the helpers node
+code relies on. A plugin that needs something added in 2.3 checks
+`getattr(api, "PLUGIN_API_VERSION", (2, 0)) >= (2, 3)`.
+
+| Version | Added |
+|---|---|
+| 2.1 | `kind="sql"` / `"storage"` connection types and their hooks |
+| 2.3 | `app.connectors.kit` |
 
 ## Sign-in providers (optional)
 
@@ -615,7 +647,7 @@ plugin's dependencies pinned to those versions, leaves out everything the app
 has, and refuses a pack that still contains one; SFS refuses such a pack at
 install too.
 
-Server packs are built against the default image (`SFS_EXTRAS=all-connectors,pushdown`).
+Server packs are built against the core image (`SFS_EXTRAS=all-connectors,pushdown`, no connector packs).
 On an image built with fewer extras a pack may miss a library: it then shows as
 failed in the Plugins menu, with the import error, and SFS keeps running.
 

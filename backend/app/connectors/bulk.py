@@ -3,7 +3,9 @@ batched INSERTs, and the batched-insert baseline every SQL type gets.
 
 A loader takes a WriteJob and returns the number of rows written. It is a
 type's `bulk_write` hook (app.connectors.builtin), so a connector pack brings
-its own the same way. Input always arrives as Arrow batches of one schema
+its own the same way, building on the helpers at the end of this module
+(prepare_table, executemany, arrow_rows): the ClickHouse and Oracle packs
+do. Input always arrives as Arrow batches of one schema
 (executor._arrow_batches), so memory stays around one batch.
 """
 from __future__ import annotations
@@ -44,11 +46,6 @@ def _qident(*parts) -> str:
     return ".".join('"' + p.replace('"', '""') + '"' for p in parts if p)
 
 
-def _ch_ident(*parts) -> str:
-    """Backtick-quoted ClickHouse identifier, e.g. `db`.`table`."""
-    return ".".join("`" + p.replace("`", "``") + "`" for p in parts if p)
-
-
 def _pg_type(t) -> str:
     """Arrow type → PostgreSQL column type for auto-created tables."""
     import pyarrow.types as at
@@ -67,31 +64,6 @@ def _pg_type(t) -> str:
     if at.is_time(t):                       return "TIME"
     if at.is_binary(t) or at.is_large_binary(t): return "BYTEA"
     return "TEXT"
-
-
-def _ch_type(t) -> str:
-    """Arrow type → ClickHouse column type for auto-created tables (all Nullable)."""
-    import pyarrow.types as at
-    if at.is_dictionary(t):
-        t = t.value_type
-    if at.is_boolean(t):     inner = "Bool"
-    elif at.is_int8(t):      inner = "Int8"
-    elif at.is_int16(t):     inner = "Int16"
-    elif at.is_int32(t):     inner = "Int32"
-    elif at.is_uint8(t):     inner = "UInt8"
-    elif at.is_uint16(t):    inner = "UInt16"
-    elif at.is_uint32(t):    inner = "UInt32"
-    elif at.is_uint64(t):    inner = "UInt64"
-    elif at.is_integer(t):   inner = "Int64"
-    elif at.is_float32(t) or at.is_float16(t): inner = "Float32"
-    elif at.is_floating(t):  inner = "Float64"
-    elif at.is_decimal(t):   inner = f"Decimal({t.precision}, {t.scale})"
-    elif at.is_date(t):      inner = "Date32"
-    elif at.is_timestamp(t):
-        prec = {"s": 0, "ms": 3, "us": 6, "ns": 9}[t.unit]
-        inner = f"DateTime64({prec}, '{t.tz}')" if t.tz else f"DateTime64({prec})"
-    else:                    inner = "String"
-    return f"Nullable({inner})"
 
 
 def _pg_table_exists(cur, schema: str | None, name: str) -> bool:
@@ -144,45 +116,6 @@ def postgres_copy(job: WriteJob) -> int:
         raise
     finally:
         raw.close()
-    return n
-
-
-# ── ClickHouse: ArrowStream over HTTP, one body per batch ────────────────────
-
-def clickhouse_insert(job: WriteJob) -> int:
-    """Columnar, straight from Arrow: going through pandas would turn nullable
-    integers into Float64. pandas can't create ClickHouse tables (they need an
-    ENGINE), so a missing one is created here. No transaction: a failure can
-    leave part of the rows."""
-    import httpx
-    eng = job.get_engine()
-    target = _ch_ident(job.schema, job.name)
-    with eng.begin() as c:
-        if job.recreate:
-            c.exec_driver_sql(f"DROP TABLE IF EXISTS {target}")
-        if not int(c.exec_driver_sql(f"EXISTS TABLE {target}").scalar() or 0):
-            if job.schema:
-                c.exec_driver_sql(f"CREATE DATABASE IF NOT EXISTS {_ch_ident(job.schema)}")
-            cols = ", ".join(f"{_ch_ident(f.name)} {_ch_type(f.type)}" for f in job.arrow_schema)
-            c.exec_driver_sql(f"CREATE TABLE {target} ({cols}) ENGINE = MergeTree ORDER BY tuple()")
-        elif job.mode == "replace":
-            c.exec_driver_sql(f"TRUNCATE TABLE {target}")
-    # Over HTTP, executemany can't send row dicts: post ArrowStream bodies instead
-    u = eng.url
-    proto = "https" if u.query.get("protocol") == "https" else "http"
-    base = f"{proto}://{u.host}:{u.port or (8443 if proto == 'https' else 8123)}/"
-    collist = ", ".join(_ch_ident(c) for c in job.arrow_schema.names)
-    params = {"query": f"INSERT INTO {target} ({collist}) FORMAT ArrowStream", "database": u.database or "default"}
-    n = 0
-    with httpx.Client(auth=(u.username or "default", u.password or ""), timeout=600) as http:
-        for batch in job.batches:
-            sink = pa.BufferOutputStream()
-            with pa.ipc.new_stream(sink, job.arrow_schema) as w:
-                w.write_batch(batch)
-            r = http.post(base, params=params, content=sink.getvalue().to_pybytes())
-            if r.status_code != 200:
-                raise RuntimeError(f"ClickHouse insert into {job.table} failed: {r.text[:500]}")
-            n += batch.num_rows
     return n
 
 
@@ -246,14 +179,6 @@ def mysql_insert(job: WriteJob, eng=None) -> int:
     cols = job.arrow_schema.names
     return _executemany(job, eng, f"INSERT INTO {job.table} ({', '.join(f'`{c}`' for c in cols)}) "
                                   f"VALUES ({', '.join(['%s'] * len(cols))})")
-
-
-def oracle_array(job: WriteJob) -> int:
-    """python-oracledb array binding: a native bulk insert."""
-    eng = _prepare(job)
-    cols = job.arrow_schema.names
-    return _executemany(job, eng, f"INSERT INTO {job.table} ({', '.join(chr(34) + c.upper() + chr(34) for c in cols)}) "
-                                  f"VALUES ({', '.join(f':{i + 1}' for i in range(len(cols)))})")
 
 
 def batched_inserts(job: WriteJob) -> int:
@@ -435,3 +360,15 @@ def write(job: WriteJob, loader: Callable | None) -> int:
     log.info("fast_write %s → %s: %s rows%s", job.dialect, job.table, n,
              f" ({'; '.join(job.notes)})" if job.notes else "")
     return n
+
+
+# ── For connector packs' bulk_write hooks (plugin API 2.3) ───────────────────
+# prepare_table(job) -> engine   recreate if asked, create a missing table
+#                                (pandas DDL from the first batch)
+# executemany(job, engine, sql, setup=None) -> rows
+#                                every batch through the driver's executemany
+#                                in one transaction; setup(cursor) first
+# arrow_rows(batch) -> [tuple]   a record batch as row tuples
+prepare_table = _prepare
+executemany = _executemany
+arrow_rows = _rows

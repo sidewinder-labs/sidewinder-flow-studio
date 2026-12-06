@@ -130,9 +130,10 @@ profile_dataframe, execute_flow topological walk) · core/ (frame_cache Arrow
 IPC per project/node; report_store reports.duckdb + persist.duckdb) ·
 scheduler/ (APScheduler; retries/backoff/alerts/calendar) · services/.
 Conventions: lazy-import heavy deps (duckdb, polars, sqlglot, ibis, drivers)
-inside functions so the app starts without extras installed; optional drivers
-are pyproject extras (`pip install ".[clickhouse]"`, `.[all-connectors]`,
-`.[pushdown]`).
+inside functions so the app starts without extras installed; drivers for the
+built-in types are pyproject extras (`pip install ".[mysql]"`, `.[all-connectors]`,
+`.[pushdown]`); every other database is a connector pack
+(`plugins/sfs-plugin-connector-*`, built on `app.connectors.kit`).
 
 ## Reading data — use `fast_read`, NOT `pd.read_sql`
 
@@ -277,9 +278,11 @@ container. `delta_maintenance(path, storage_conn, vacuum_hours=…)` compacts sm
    Desktop note (`/api/capabilities` → `features.desktop`): node code can
    import only the bundled libraries (pandas, NumPy, PyArrow, Polars, DuckDB,
    SciPy, matplotlib, seaborn, Plotly, SQLGlot, Ibis, lmfit, ConnectorX); there is no pip.
-   Connectors: PostgreSQL, MySQL/MariaDB/StarRocks/Doris, SQL Server (needs the
-   OS-level MS ODBC driver except for fast_read), Oracle, ClickHouse, Trino and
-   SQLite; a database on the user's machine is `localhost`. No Report node.
+   Connectors built in: PostgreSQL, MySQL/MariaDB/StarRocks/Doris, SQL Server
+   (needs the OS-level MS ODBC driver except for fast_read) and SQLite; others
+   (ClickHouse, Trino, Oracle…) only if their connector pack is installed: a
+   connection of a type that isn't installed fails with a message naming the
+   pack. A database on the user's machine is `localhost`. No Report node.
 7. **Writing to a database/table: use `fast_write(df, conn, table, mode)`, NOT
    `df.to_sql`.** to_sql is row-by-row and slow; fast_write uses each database's
    native bulk loader. See "Writing data" above.

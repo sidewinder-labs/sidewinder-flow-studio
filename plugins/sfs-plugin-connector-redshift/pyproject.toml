@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=75.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sfs-plugin-connector-redshift"
+version = "1.0.0"
+description = "Amazon Redshift connector for Sidewinder Flow Studio"
+requires-python = ">=3.11"
+license = { text = "AGPL-3.0-or-later" }
+dependencies = ["sqlalchemy-redshift>=0.8", "psycopg2-binary>=2.9"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.entry-points."sfs.plugins"]
+connector-redshift = "sfs_plugin_connector_redshift.plugin:register"
+
+# What the catalog and SFS read: a connector, the connection types it brings,
+# and the plugin API it needs (it keeps fitting SFS releases within that range)
+[tool.sfs]
+category = "connector"
+connection_types = ["redshift"]
+requires_api = ">=2.3,<3"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["sfs_plugin_connector_redshift*"]
