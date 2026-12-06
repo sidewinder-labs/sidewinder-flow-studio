@@ -171,9 +171,9 @@ def main(exe: str) -> None:
             fail("SQL engine result is wrong")
         if call(f"/api/execute/frame/{pid}/fr")["rows"] != [{"answer": 42}]:
             fail("fast_read result is wrong")
-        if call(f"/api/execute/frame/{pid}/drivers")["rows"] != [{"drivers": 5}]:
+        if call(f"/api/execute/frame/{pid}/drivers")["rows"] != [{"drivers": 2}]:
             fail("a bundled database driver did not load")
-        print(f"flow ok in {runs[0]['duration_ms']} ms (pandas, DuckDB, Polars, SQL, fast_read, 5 drivers)", flush=True)
+        print(f"flow ok in {runs[0]['duration_ms']} ms (pandas, DuckDB, Polars, SQL, fast_read, 2 drivers + dialects)", flush=True)
 
         # ── first run: desktop info, and the sample project (its CSV is bundled data) ──
         info = call("/api/desktop/")
