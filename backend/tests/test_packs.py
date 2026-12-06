@@ -407,3 +407,16 @@ def test_the_plugins_view_says_which_pack_brings_a_connection_type(env):
     assert v["connector_for"]["packdb"] == {"id": "packtest", "name": "sfs-packtest", "installed": False}
     store.install_zip(z, "2.2.0")
     assert plugins_api._view("2.2.0")["connector_for"]["packdb"]["installed"] is True
+
+
+def test_a_pack_bringing_another_version_of_a_library_another_pack_has_is_refused(env):
+    site = store.root() / "connector-a" / "1.0.0" / "site"
+    (site / "azure_identity-1.19.0.dist-info").mkdir(parents=True)
+    (site / "adlfs-2024.7.0.dist-info").mkdir()
+    s = store.load_state()
+    s["packs"]["connector-a"] = {"version": "1.0.0", "enabled": True}
+    store.save_state(s)
+    assert store.pack_clashes("connector-b", {"adlfs": "2024.7.0"}) == []            # same version: fine
+    assert store.pack_clashes("connector-a", {"adlfs": "2025.1.0"}) == []            # updating itself: fine
+    why = store.pack_clashes("connector-b", {"azure-identity": "1.20.0", "other": "1"})
+    assert why == ["azure-identity 1.20.0, but the installed connector-a 1.0.0 has azure-identity 1.19.0"]

@@ -146,6 +146,10 @@ def install_zip(zip_path: Path, sfs_version: str, *, keys=None, provided: dict |
         clash = sorted(set(site_distributions(tmp / "site")) & app_has)
         if clash:
             raise PackError(f"it contains {', '.join(clash)}, which SFS itself provides; packs must use the app's")
+        other = pack_clashes(m["id"], site_distributions(tmp / "site"))
+        if other:
+            raise PackError(f"{m['name']} {m['version']} needs " + "; ".join(other)
+                            + ". Update that plugin first, or install a version of this one built with it")
         dest = root() / m["id"] / m["version"]
         if dest.exists():
             shutil.rmtree(dest)
@@ -161,6 +165,23 @@ def install_zip(zip_path: Path, sfs_version: str, *, keys=None, provided: dict |
     save_state(s)
     _prune(m["id"], {m["version"], previous})
     return m
+
+
+def pack_clashes(pid: str, dists: dict[str, str]) -> list[str]:
+    """Libraries this pack brings at a different version from another installed
+    pack. Both would be on the path and only one copy can load, so one of the
+    two plugins would run against a library it wasn't built with. Official
+    packs are resolved together (locks/requirements.lock), so this only
+    happens between packs built for different SFS releases."""
+    out = []
+    for other, st in sorted(load_state()["packs"].items()):
+        if other == pid or not st.get("version"):
+            continue
+        theirs = site_distributions(root() / other / str(st["version"]) / "site")
+        for name, ver in sorted(dists.items()):
+            if name in theirs and theirs[name] != ver:
+                out.append(f"{name} {ver}, but the installed {other} {st['version']} has {name} {theirs[name]}")
+    return out
 
 
 def _prune(pid: str, keep: set) -> None:
