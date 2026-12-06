@@ -11,10 +11,10 @@ GET /packs/<id>/<version>/<platform>.zip   a pack listed in the catalog;
                                            Enterprise packs need "Authorization: Licence <key>"
 ```
 
-## One-time setup (not done yet)
+## One-time setup (done December 2026)
 
 1. **R2 bucket**: `npx wrangler r2 bucket create sfs-plugin-packs`
-2. **Worker**: in `worker/`, set the route in `wrangler.toml`
+2. **Worker**: in `worker/`, the route is in `wrangler.toml`
    (`plugins.sidewinderlabs.dev` as a custom domain) and `npx wrangler deploy`.
    `LICENCE_PUBLIC_KEYS` must match `PUBLIC_KEYS` in sfs-enterprise's
    `licensing.py`.

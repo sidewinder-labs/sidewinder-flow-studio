@@ -68,3 +68,4 @@ desktop/sidecar/bundled-distributions.json
 
 # Machine-specific compose additions (e.g. host data folders)
 docker-compose.override.yml
+catalog/worker/.wrangler/
