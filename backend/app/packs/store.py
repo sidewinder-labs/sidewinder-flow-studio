@@ -292,7 +292,7 @@ def load_all(make_api, sfs_version: str, bundled: dict[str, str] | None = None, 
         save_state(s)
     loaded = set()
     for pid, st in sorted(s["packs"].items()):
-        if not st.get("enabled"):
+        if not st.get("enabled") or pid in LOADED:          # a second call loads only new installs
             continue
         pack_dir = folder() / pid / str(st.get("version"))
         try:

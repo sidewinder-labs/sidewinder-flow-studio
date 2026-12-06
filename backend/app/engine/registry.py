@@ -469,6 +469,17 @@ def load_plugins() -> list[dict]:
             log.error("Plugin '%s' failed to load: %s", ep.name, exc)
         _LOADED_PLUGINS.append(info)
 
+    # Connector packs that saved connections need and nothing registered: after
+    # the upgrade from a version that had them built in (app/packs/migrate.py).
+    # They load now, so no restart is needed.
+    try:
+        from app.packs import migrate
+        if migrate.run(APP_VERSION):
+            packs.load_all(lambda source: RegistryAPI(source=source), APP_VERSION,
+                           {ep.name: version(ep) or "0" for ep in eps})
+    except Exception as exc:                     # never stops startup
+        log.error("Installing the connectors saved connections need failed: %s", exc)
+
     return _LOADED_PLUGINS
 
 

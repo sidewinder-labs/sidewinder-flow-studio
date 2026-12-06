@@ -8,6 +8,9 @@ import pytest
 # Most tests call the API without signing in. Sign-in has its own tests
 # (test_auth.py), which turn it on.
 os.environ.setdefault("SFS_AUTH", "none")
+# Startup never reaches the plugin catalog for missing connectors in tests
+# (app/packs/migrate.py has its own tests, which turn it back on).
+os.environ.setdefault("SFS_AUTO_INSTALL_CONNECTORS", "0")
 
 PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 

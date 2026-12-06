@@ -407,6 +407,8 @@ def test_the_plugins_view_says_which_pack_brings_a_connection_type(env):
     assert v["connector_for"]["packdb"] == {"id": "packtest", "name": "sfs-packtest", "installed": False}
     store.install_zip(z, "2.2.0")
     assert plugins_api._view("2.2.0")["connector_for"]["packdb"]["installed"] is True
+    moved = plugins_api._view("2.2.0")["connector_for"]["clickhouse"]       # known without the catalog
+    assert moved == {"id": "connector-clickhouse", "name": "ClickHouse connector", "installed": False}
 
 
 def test_a_pack_bringing_another_version_of_a_library_another_pack_has_is_refused(env):
@@ -420,3 +422,59 @@ def test_a_pack_bringing_another_version_of_a_library_another_pack_has_is_refuse
     assert store.pack_clashes("connector-a", {"adlfs": "2025.1.0"}) == []            # updating itself: fine
     why = store.pack_clashes("connector-b", {"azure-identity": "1.20.0", "other": "1"})
     assert why == ["azure-identity 1.20.0, but the installed connector-a 1.0.0 has azure-identity 1.19.0"]
+
+
+# ── upgrade (2.3): install the connectors saved connections need ────────────
+
+PACKDB = ("def register(api):\n"
+          "    api.register_connection_type(dialect='packdb', label='Pack DB', kind='sql', url=lambda v: 'sqlite://')\n")
+
+
+def test_saved_connections_get_their_connector_installed_and_loaded(env, monkeypatch):
+    from app import connectors
+    from app.packs import migrate
+    db = env["tmp"] / "meta.db"
+    import sqlite3
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE connections (name TEXT, dialect TEXT)")
+        c.executemany("INSERT INTO connections VALUES (?, ?)", [("pg", "postgresql"), ("w", "packdb"), ("x", "nosuchdb")])
+    monkeypatch.setattr(settings, "METADATA_DB_URL", f"sqlite+aiosqlite:///{db}")
+    assert migrate.saved_dialects() == {"postgresql", "packdb", "nosuchdb"}
+    z = build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR, dep=False, body=PACKDB), sfs="2.1")
+    doc = signed(env, [z])
+    packs_client, _ = mock_server(env, [z])
+    calls = []
+
+    def h(req):
+        calls.append(req.url.path)
+        return (httpx.Response(200, json=doc) if req.url.path.endswith("/catalog.json")
+                else packs_client.get(str(req.url)))
+    http = httpx.Client(transport=httpx.MockTransport(h))
+    try:
+        monkeypatch.setenv("SFS_AUTO_INSTALL_CONNECTORS", "0")
+        assert migrate.run("2.3.0", http=http) == [] and calls == []             # turned off
+        monkeypatch.delenv("SFS_AUTO_INSTALL_CONNECTORS")
+        assert migrate.run("2.3.0", http=http) == ["packtest"]                   # nosuchdb: no pack provides it
+        assert store.load_all(api_factory, "2.3.0") == {"packtest"}
+        assert connectors.get("packdb").source == "pack:packtest"
+        assert migrate.missing() == {"nosuchdb"}
+        calls.clear()
+        with sqlite3.connect(db) as c:
+            c.execute("DELETE FROM connections WHERE dialect = 'nosuchdb'")
+        assert migrate.run("2.3.0", http=http) == [] and calls == []             # nothing missing: no network
+    finally:
+        connectors.TYPES.pop("packdb", None)
+
+
+def test_without_the_catalog_a_missing_connector_waits_for_the_plugins_menu(env, monkeypatch):
+    from app.packs import migrate
+    monkeypatch.setattr(migrate, "saved_dialects", lambda: {"clickhouse_gone"})
+    offline = httpx.Client(transport=httpx.MockTransport(lambda req: (_ for _ in ()).throw(httpx.ConnectError("offline"))))
+    assert migrate.run("2.3.0", http=offline) == []
+    assert migrate.providers(None, "2.3.0")["clickhouse"] == "connector-clickhouse"   # from app.connectors.moved
+
+
+def test_a_fresh_install_has_no_saved_connections(env, monkeypatch):
+    from app.packs import migrate
+    monkeypatch.setattr(settings, "METADATA_DB_URL", f"sqlite+aiosqlite:///{env['tmp'] / 'none.db'}")
+    assert migrate.saved_dialects() == set() and not (env["tmp"] / "none.db").exists()

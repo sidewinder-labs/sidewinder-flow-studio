@@ -41,6 +41,10 @@ def _view(sfs_version: str, *, catalog_error: str | None = None) -> dict:
             for d in o["provides"]["connection_types"]:
                 connector_for.setdefault(d, {"id": o["id"], "name": o.get("name") or o["id"],
                                              "installed": o["id"] in have})
+    # Types built in before 2.3 are known even before the catalog has been read
+    from app.connectors.moved import MOVED
+    for d, (pid, label) in MOVED.items():
+        connector_for.setdefault(d, {"id": pid, "installed": pid in have})["name"] = f"{label} connector"
     updates = [o | {"installed": have[o["id"]]} for o in offers
                if o["versions"] and o["id"] in have and version_tuple(o["versions"][0]) > version_tuple(have[o["id"]])]
     return {

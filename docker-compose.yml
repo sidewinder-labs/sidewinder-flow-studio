@@ -31,6 +31,8 @@ services:
       # and/or from signed pack files in a folder (offline servers)
       SFS_INSTALL_PACKS: "${SFS_INSTALL_PACKS:-}"
       SFS_PACKS_DIR: "${SFS_PACKS_DIR:-}"
+      # Connector packs that saved connections need, installed at startup (0: off)
+      SFS_AUTO_INSTALL_CONNECTORS: "${SFS_AUTO_INSTALL_CONNECTORS:-1}"
     volumes:
       - flow_data:/data                    # persists projects, cache, DB
     # Makes host.docker.internal resolve to the host machine on Linux
