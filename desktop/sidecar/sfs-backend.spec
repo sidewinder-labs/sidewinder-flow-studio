@@ -92,6 +92,28 @@ for pkg in ("lmfit", "uncertainties", "sympy", "TM1py", "mdxpy", "msal"):
 if sys.platform == "win32":
     hiddenimports += ["requests_negotiate_sspi"]       # TM1 Windows integrated login
 
+# Libraries the app provides to packs. bundled-distributions.json lists every
+# distribution installed here, and a pack never brings its own copy of one, so
+# each must be in the bundle whole, not only the modules SFS's own imports
+# reach: the Oracle pack's oracledb needs cryptography's AEAD ciphers, which
+# SFS (Fernet only) never imports; the Snowflake, BigQuery and Trino packs
+# lean on requests, urllib3, protobuf, lz4 and the rest of SQLAlchemy.
+from importlib import metadata as _md
+sys.path.insert(0, str(BACKEND))
+from app.packs.tools import NOT_BUNDLED, _norm      # noqa: E402
+
+
+def _not_test(m: str) -> bool:
+    parts = m.split(".")
+    return not any(p in ("tests", "test") or p.startswith("test_") for p in parts)
+
+
+for _mod, _dists in sorted(_md.packages_distributions().items()):
+    if not _mod.isidentifier() or all(_norm(d) in NOT_BUNDLED for d in _dists):
+        continue
+    hiddenimports += collect_submodules(_mod, filter=_not_test)
+    datas += collect_data_files(_mod)
+
 a = Analysis(
     ["entry.py"],
     pathex=[str(BACKEND)],

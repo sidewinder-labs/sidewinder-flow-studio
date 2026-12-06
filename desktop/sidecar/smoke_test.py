@@ -146,6 +146,11 @@ def main(exe: str) -> None:
                              'import importlib\n'
                              'for m in ("oracle.oracledb", "postgresql.psycopg2", "mssql.pyodbc", "mysql.pymysql"):\n'
                              '    importlib.import_module("sqlalchemy.dialects." + m)\n'
+                             # Libraries packs rely on the app for come whole, not only the
+                             # parts SFS imports (oracledb thin mode needs the AEAD ciphers)
+                             'for m in ("cryptography.hazmat.primitives.ciphers.aead", "sqlalchemy.ext.compiler",\n'
+                             '          "requests.adapters", "cryptography.x509"):\n'
+                             '    importlib.import_module(m)\n'
                              'df = pd.DataFrame({"drivers": [len(urls)]})'}),
         ]
         flow["edges"] += [edge(trig, "drivers"), edge(trig, "plain"), edge("plain", "gen"), edge("gen", "duck"), edge("duck", "pol"), edge(trig, "sql"), edge("sql", "fr")]
