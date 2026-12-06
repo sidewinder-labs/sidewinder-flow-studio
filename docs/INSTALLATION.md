@@ -183,7 +183,7 @@ SFS_PACKS_DIR=/data/packs               # signed pack files in a folder, for ser
 
 Every pack gets the same signature, platform and version checks as one installed from the Plugins menu. A pack that can't be installed is logged and skipped; the connections and nodes that need it say what's missing.
 
-**Connectors your connections need are installed for you** (desktop and Docker). At start-up, if a saved connection's type isn't installed (a ClickHouse connection after the upgrade to 2.3, say, or an imported one), SFS installs the connector pack that provides it from the catalog and loads it, with no restart. Nothing is fetched when every connection's type is there. Without internet, the connection shows *Install the … connector* until you install it from the Plugins menu or a file. `SFS_AUTO_INSTALL_CONNECTORS=0` turns this off.
+**Connectors your connections need are installed for you** (desktop and Docker). At start-up, if a saved connection's type isn't installed (a ClickHouse connection after the upgrade to 2.3, say, or an imported one), SFS installs the connector pack that provides it from the catalog and loads it, with no restart. The same happens when an app update disabled a connector pack because it doesn't fit the new release: the newest version that fits replaces it. Nothing is fetched when every connection's type is there. Without internet, the connection shows *Install the … connector* until you install it from the Plugins menu or a file. `SFS_AUTO_INSTALL_CONNECTORS=0` turns this off.
 
 **In Docker**, the image installs the plugins named in `SFS_PLUGINS`, by short name (`sfs-plugin-<name>`). Add one in `.env` and rebuild the backend:
 

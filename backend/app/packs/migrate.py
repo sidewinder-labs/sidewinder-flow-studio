@@ -6,7 +6,9 @@ one of those types has no driver until its pack is installed. At startup,
 once every plugin has loaded, this finds the saved connections whose type
 nothing registered and installs the packs that provide them from the
 catalog, so they work with no action from the user. It's the same for any
-type a catalog pack provides (an imported connection, say).
+type a catalog pack provides (an imported connection, say), and for a pack
+that an app update disabled because it doesn't fit the new release: the
+newest version that fits replaces it on the first start.
 
 It does nothing, and touches no network, when every connection's type is
 there. When the catalog can't be reached, or has no build of a pack for this
@@ -93,9 +95,15 @@ def run(sfs_version: str, *, http=None, keys=None) -> list[str]:
                     "read (%s). Install it from the Plugins menu.", ", ".join(sorted(gone)), exc)
         return []
     by = providers(cat, sfs_version)
-    installed = {p for p in store.load_state()["packs"]}
+    have = {pid: st.get("version") for pid, st in store.load_state()["packs"].items()}
+    newest = {o["id"]: o["versions"][0] for o in catalog.offers(cat, sfs_version) if o["versions"]}
     done = []
-    for pid in sorted({by[d] for d in gone if d in by} - installed):
+    for pid in sorted({by[d] for d in gone if d in by}):
+        # Installed but not loaded: most often disabled after an app update
+        # because it doesn't fit the new release. A newer version that does
+        # fit replaces it; the same version again wouldn't help.
+        if pid in store.LOADED or (pid in have and have[pid] == newest.get(pid)):
+            continue
         try:
             m = catalog.download_and_install(pid, None, sfs_version, http=http, keys=keys)
             done.append(m["id"])

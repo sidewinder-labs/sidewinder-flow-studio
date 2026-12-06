@@ -490,3 +490,29 @@ def test_the_release_gate_needs_every_official_pack_for_the_new_release(env):
         f"packtest: no build for SFS 2.4.0 on desktop-macos-arm64 ({abi})",
         f"packother: no build for SFS 2.4.0 on desktop-macos-arm64 ({abi})"]
     assert "connector-clickhouse" in tools.official_connectors(Path(__file__).resolve().parents[2] / "plugins")
+
+
+def test_a_connector_pack_an_update_disabled_is_replaced_by_one_that_fits(env, monkeypatch):
+    from app import connectors
+    from app.packs import migrate
+    monkeypatch.setattr(migrate, "saved_dialects", lambda: {"packdb"})
+    old = build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR, dep=False, body=PACKDB), sfs="2.1")
+    store.install_zip(old, "2.2.0")
+    s = store.load_state()                                                     # as load_all leaves a pack that
+    s["packs"]["packtest"].update(enabled=False, notice="Disabled after the update")   # doesn't fit the new release
+    store.save_state(s)
+    only_old = signed(env, [old], when="2026-12-01T00:00:00Z")
+    http_old = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=only_old)))
+    monkeypatch.setenv("SFS_AUTO_INSTALL_CONNECTORS", "1")
+    assert migrate.run("2.3.0", http=http_old) == []                          # the same version again wouldn't help
+    new = build(env, plugin_src(env["tmp"] / "n", version="0.2.0", tool_sfs=CONNECTOR, dep=False, body=PACKDB), sfs="2.1")
+    doc = signed(env, [old, new], when="2026-12-02T00:00:00Z")
+    packs_client, _ = mock_server(env, [new])
+    http = httpx.Client(transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, json=doc) if req.url.path.endswith("/catalog.json") else packs_client.get(str(req.url))))
+    try:
+        assert migrate.run("2.3.0", http=http) == ["packtest"]
+        assert store.load_all(api_factory, "2.3.0") == {"packtest"} and connectors.get("packdb") is not None
+        assert migrate.run("2.3.0", http=http) == []                          # loaded now: nothing to do
+    finally:
+        connectors.TYPES.pop("packdb", None)
