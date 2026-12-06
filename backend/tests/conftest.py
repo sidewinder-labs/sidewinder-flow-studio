@@ -26,8 +26,12 @@ def connector_packs():
     connectors._ensure()
     for d in sorted(PLUGINS.glob("sfs-plugin-connector-*")):
         pid = d.name.removeprefix("sfs-plugin-")
-        if str(d) not in sys.path:
-            sys.path.insert(0, str(d))
-        plugin = importlib.import_module(f"sfs_plugin_{pid.replace('-', '_')}.plugin")
+        sys.path.insert(0, str(d))
+        try:
+            plugin = importlib.import_module(f"sfs_plugin_{pid.replace('-', '_')}.plugin")
+        finally:
+            # Off the path again once imported: a build's leftover *.egg-info
+            # there would otherwise show up as an installed entry point
+            sys.path.remove(str(d))
         plugin.register(RegistryAPI(source=f"pack:{pid}"))
     yield
