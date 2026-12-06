@@ -687,8 +687,19 @@ failed in the Plugins menu, with the import error, and SFS keeps running.
    catalog, and upload both to the R2 bucket the catalog Worker serves
    (`catalog/worker`).
 
-By hand: `python -m app.packs.tools build|sign|catalog|bundled` (run from
+By hand: `python -m app.packs.tools build|sign|catalog|bundled|gate` (run from
 `backend/`; `--help` on each).
+
+**Release gate.** A desktop release's updater manifest (`latest.json`) is
+written only when every official connector pack has a build in the signed
+catalog that fits the release on each desktop platform (`tools gate`, in
+`desktop.yml`), so an app update never leaves connections without their
+driver. Packs fit every release in their `requires_api` range, so the gate
+passes at once unless the plugin API's major version or the bundled Python
+changed. Then the order is: tag → app builds (draft release) → Plugin packs
+workflow for that version → re-run the desktop workflow's `update-manifest`
+job → publish the release. Packs can also be released on their own at any
+time (a driver update), without an app release.
 
 **The plugin-signing key** is separate from the licence key. Its private half
 lives only in the `plugin-signing` environment secret `PLUGIN_SIGNING_KEY`

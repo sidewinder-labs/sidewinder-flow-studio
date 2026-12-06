@@ -290,6 +290,28 @@ def keygen(out: Path) -> str:
     return base64.b64encode(k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
 
 
+def official_connectors(plugins_dir: Path) -> list[str]:
+    """The official connector packs: plugins/sfs-plugin-connector-*."""
+    return sorted(d.name.removeprefix("sfs-plugin-") for d in Path(plugins_dir).glob("sfs-plugin-connector-*")
+                  if (d / "pyproject.toml").exists())
+
+
+def gate(cat: dict, sfs_version: str, plugins: list[str], platforms: list[str], abi: str) -> list[str]:
+    """The release gate: what's missing for an app release to be offered.
+    Every official pack the app doesn't bundle must have a version in the
+    signed catalog that fits the new release on each of its platforms, so an
+    update never leaves someone's connections without a driver. Returns the
+    gaps; empty means the release can go out."""
+    from app.packs.catalog import offers
+    gaps = []
+    for platform in platforms:
+        have = {o["id"]: o["versions"] for o in offers(cat, sfs_version, platform=platform, abi=abi)}
+        for pid in plugins:
+            if not have.get(pid):
+                gaps.append(f"{pid}: no build for SFS {sfs_version} on {platform} ({abi})")
+    return gaps
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="app.packs.tools")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -308,6 +330,12 @@ def main(argv=None) -> int:
     k = sub.add_parser("keygen"); k.add_argument("--out", type=Path, required=True)
     g = sub.add_parser("sign"); g.add_argument("packs", nargs="+", type=Path)
     g.add_argument("--key", type=Path, required=True); g.add_argument("--kid", required=True)
+    r = sub.add_parser("gate", help="fail unless every official pack has a build for this release")
+    r.add_argument("--sfs", required=True); r.add_argument("--platform", action="append", required=True)
+    r.add_argument("--abi", default="cp313"); r.add_argument("--catalog", type=Path,
+                                                             help="a catalog.json file; default: fetch the live one")
+    r.add_argument("--plugins", help="comma-separated ids; default: every plugins/sfs-plugin-connector-*")
+    r.add_argument("--plugins-dir", type=Path, default=Path(__file__).resolve().parents[3] / "plugins")
     a = ap.parse_args(argv)
     if a.cmd == "bundled":
         from app.packs.fmt import current_platform
@@ -328,6 +356,18 @@ def main(argv=None) -> int:
         for z in a.packs:
             sign(z, a.key, a.kid)
             print(f"signed {z}")
+    elif a.cmd == "gate":
+        from app.packs import catalog as live
+        from app.packs.fmt import signed_catalog
+        cat = signed_catalog(json.loads(a.catalog.read_text())) if a.catalog else live.fetch()
+        plugins = a.plugins.split(",") if a.plugins else official_connectors(a.plugins_dir)
+        gaps = gate(cat, a.sfs, plugins, a.platform, a.abi)
+        for g in gaps:
+            print(f"✗ {g}")
+        if gaps:
+            print(f"Release gate: {len(gaps)} missing. Build the packs for {a.sfs} (Plugin packs workflow), then re-run.")
+            return 1
+        print(f"Release gate: {len(plugins)} packs fit SFS {a.sfs} on {', '.join(a.platform)}.")
     else:
         print(keygen(a.out))
     return 0

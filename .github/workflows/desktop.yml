@@ -234,12 +234,29 @@ jobs:
   # The updater manifest, once every platform has uploaded its packages. The
   # app reads it from releases/latest/download/latest.json, so it is only
   # offered once the draft release is published.
+  #
+  # Release gate: latest.json is written only when every official connector
+  # pack has a build in the signed catalog that fits this release on each
+  # desktop platform, so an update never leaves connections without their
+  # driver. Packs fit every release in their plugin-API range, so this passes
+  # at once unless the API's major version or the bundled Python changed. If
+  # it fails: run the Plugin packs workflow for this version, then re-run
+  # this job (CLAUDE.md, "Releasing").
   update-manifest:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Release gate (every connector pack has a build for this release)
+        working-directory: backend
+        run: |
+          python -m pip install -q -c ../locks/requirements.lock .
+          version="$(python -c "import json;print(json.load(open('../desktop/src-tauri/tauri.conf.json'))['version'])")"
+          python -m app.packs.tools gate --sfs "$version" --platform desktop-windows-x64 --platform desktop-linux-x64
       - uses: actions/download-artifact@v8
         with:
           path: assets

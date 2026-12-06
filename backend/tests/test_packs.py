@@ -478,3 +478,15 @@ def test_a_fresh_install_has_no_saved_connections(env, monkeypatch):
     from app.packs import migrate
     monkeypatch.setattr(settings, "METADATA_DB_URL", f"sqlite+aiosqlite:///{env['tmp'] / 'none.db'}")
     assert migrate.saved_dialects() == set() and not (env["tmp"] / "none.db").exists()
+
+
+def test_the_release_gate_needs_every_official_pack_for_the_new_release(env):
+    z = build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR.replace(">=2.1,<3", ">=2.3,<3"), dep=False), sfs="2.3")
+    cat = catalog.accept(signed(env, [z]))
+    assert tools.gate(cat, "2.4.0", ["packtest"], [PLAT], current_abi()) == []           # fits within its API range
+    abi = current_abi()
+    assert tools.gate(cat, "2.4.0", ["packtest", "packother"], [PLAT, "desktop-macos-arm64"], abi) == [
+        f"packother: no build for SFS 2.4.0 on {PLAT} ({abi})",
+        f"packtest: no build for SFS 2.4.0 on desktop-macos-arm64 ({abi})",
+        f"packother: no build for SFS 2.4.0 on desktop-macos-arm64 ({abi})"]
+    assert "connector-clickhouse" in tools.official_connectors(Path(__file__).resolve().parents[2] / "plugins")
