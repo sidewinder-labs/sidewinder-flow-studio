@@ -14,7 +14,8 @@
 #
 # Secrets (environment `plugin-signing` only):
 #   PLUGIN_SIGNING_KEY   the Ed25519 private key (PEM), key id in vars.PLUGIN_SIGNING_KID
-#   CLOUDFLARE_API_TOKEN R2 write access to the bucket; CLOUDFLARE_ACCOUNT_ID as a variable
+#   CLOUDFLARE_API_TOKEN account-wide "Workers R2 Storage: Edit" only (a token scoped to
+#                        one bucket is refused); CLOUDFLARE_ACCOUNT_ID as a variable
 # Enterprise packs are built the same way by the workflow in sfs-enterprise.
 name: Plugin packs
 

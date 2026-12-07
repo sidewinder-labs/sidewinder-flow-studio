@@ -22,7 +22,9 @@ GET /packs/<id>/<version>/<platform>.zip   a pack listed in the catalog;
    and `sfs-enterprise`, with a required reviewer and:
    - secret `PLUGIN_SIGNING_KEY`: the plugin-signing private key (PEM)
    - variable `PLUGIN_SIGNING_KID`: its key id (`2026-11`)
-   - secret `CLOUDFLARE_API_TOKEN`: an API token with R2 write access to the bucket
+   - secret `CLOUDFLARE_API_TOKEN`: an account API token scoped to **Entire Account**
+     with only **Workers R2 Storage → Edit** (wrangler uses the account R2 API, which
+     refuses a token scoped to one bucket)
    - variable `CLOUDFLARE_ACCOUNT_ID`
 4. After pasting the key into the secret, delete the local copy
    (`~/.config/sidewinder-labs/keys/plugins-2026-11.pem`) and keep an offline backup.
