@@ -14,12 +14,13 @@ altgraph==0.17.5
     # via
     #   macholib
     #   pyinstaller
-annotated-doc==0.0.5
+annotated-doc==0.0.7
     # via fastapi
 annotated-types==0.8.0
     # via pydantic
 anyio==4.16.0
     # via
+    #   fastapi
     #   httpx
     #   starlette
     #   watchfiles
@@ -29,7 +30,7 @@ arro3-core==0.9.1
     # via deltalake
 asteval==1.0.10
     # via lmfit
-asynch==0.4.0
+asynch==0.4.1
     # via clickhouse-sqlalchemy
 atpublic==9.0.0
     # via ibis-framework
@@ -40,22 +41,22 @@ azure-core==1.41.0
     #   adlfs
     #   azure-identity
     #   azure-storage-blob
-azure-identity==1.27.0
+azure-identity==1.27.1
     # via adlfs
 azure-storage-blob==12.31.1
     # via adlfs
-cachetools==7.3.0
+cachetools==8.0.5
     # via pyiceberg
-certifi==2026.10.23
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
     #   requests
 cffi==2.1.1 ; platform_python_implementation != 'PyPy'
     # via cryptography
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
     # via requests
-ciso8601==2.3.3
+ciso8601==2.4.1
     # via asynch
 click==8.5.1
     # via
@@ -65,7 +66,7 @@ clickhouse-driver==0.2.11
     # via clickhouse-sqlalchemy
 clickhouse-sqlalchemy==0.3.2
     # via sfs-plugin-connector-clickhouse (plugins/sfs-plugin-connector-clickhouse/pyproject.toml)
-cloudpickle==3.1.2
+cloudpickle==3.1.3
     # via joblib
 colorama==0.4.6 ; sys_platform == 'win32'
     # via pytest
@@ -73,7 +74,7 @@ connectorx==0.4.6
     # via flow-studio-backend (backend/pyproject.toml)
 contourpy==1.4.0
     # via matplotlib
-croniter==6.2.4
+croniter==7.0.0
     # via flow-studio-backend (backend/pyproject.toml)
 cryptography==50.0.2
     # via
@@ -87,13 +88,13 @@ cryptography==50.0.2
     #   snowflake-connector-python
 cycler==0.12.1
     # via matplotlib
-databricks-sql-connector==4.9.0
+databricks-sql-connector==4.10.0
     # via
     #   sfs-plugin-connector-databricks (plugins/sfs-plugin-connector-databricks/pyproject.toml)
     #   databricks-sqlalchemy
 databricks-sqlalchemy==2.0.10
     # via sfs-plugin-connector-databricks (plugins/sfs-plugin-connector-databricks/pyproject.toml)
-deltalake==1.6.6
+deltalake==1.7.0
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   sfs-plugin-connector-onelake (plugins/sfs-plugin-connector-onelake/pyproject.toml)
@@ -101,13 +102,13 @@ deprecated==3.0.1
     # via deltalake
 dill==0.4.1
     # via lmfit
-duckdb==2.0.0
+duckdb==2.0.1
     # via flow-studio-backend (backend/pyproject.toml)
 et-xmlfile==2.0.0
     # via openpyxl
-fastapi==0.162.0
+fastapi==0.165.2
     # via flow-studio-backend (backend/pyproject.toml)
-fonttools==4.68.0
+fonttools==4.69.1
     # via matplotlib
 frozenlist==1.8.0
     # via
@@ -117,24 +118,24 @@ fsspec==2026.9.0
     # via
     #   adlfs
     #   pyiceberg
-google-api-core==2.44.0
+google-api-core==2.45.0
     # via
     #   google-cloud-bigquery
     #   google-cloud-core
     #   sqlalchemy-bigquery
-google-auth==2.62.1
+google-auth==2.63.3
     # via
     #   google-api-core
     #   google-cloud-bigquery
     #   google-cloud-core
     #   sqlalchemy-bigquery
-google-cloud-bigquery==3.47.0
+google-cloud-bigquery==3.47.1
     # via
     #   sfs-plugin-connector-bigquery (plugins/sfs-plugin-connector-bigquery/pyproject.toml)
     #   sqlalchemy-bigquery
 google-cloud-core==2.8.0
     # via google-cloud-bigquery
-google-crc32c==1.9.0
+google-crc32c==1.9.1
     # via google-resumable-media
 google-resumable-media==2.11.0
     # via google-cloud-bigquery
@@ -146,11 +147,11 @@ greenlet==3.5.6
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   sqlalchemy
-grpcio==1.85.1
+grpcio==1.86.0
     # via
     #   google-api-core
     #   grpcio-status
-grpcio-status==1.85.1
+grpcio-status==1.86.0
     # via google-api-core
 gw-dsl-parser==0.1.49.1
     # via flow-studio-backend (backend/pyproject.toml)
@@ -162,13 +163,13 @@ httpcore==1.0.9
     # via httpx
 httptools==0.9.0
     # via uvicorn
-httpx==0.28.1
+httpx==0.29.0
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   sfs-plugin-powerbi (plugins/sfs-plugin-powerbi/pyproject.toml)
 ibis-framework==12.0.0
     # via flow-studio-backend (backend/pyproject.toml)
-idna==3.20
+idna==3.21
     # via
     #   anyio
     #   httpx
@@ -192,7 +193,7 @@ lz4==4.4.5
     #   trino
 macholib==1.16.4 ; sys_platform == 'darwin'
     # via pyinstaller
-markdown-it-py==4.2.0
+markdown-it-py==4.3.0
     # via rich
 matplotlib==3.11.2
     # via
@@ -203,7 +204,7 @@ mdurl==0.1.2
     # via markdown-it-py
 mdxpy==1.3.2
     # via tm1py
-mmh3==5.3.1
+mmh3==5.3.2
     # via pyiceberg
 mpmath==1.3.0
     # via sympy
@@ -218,11 +219,11 @@ multidict==7.2.1
     # via
     #   aiohttp
     #   yarl
-narwhals==2.28.0
+narwhals==2.30.0
     # via
     #   plotly
     #   scikit-learn
-numpy==2.5.4
+numpy==2.5.5
     # via
     #   sfs-plugin-curvefit (plugins/sfs-plugin-curvefit/pyproject.toml)
     #   contourpy
@@ -236,15 +237,15 @@ oauthlib==4.0.1
     # via databricks-sql-connector
 openpyxl==3.1.5
     # via databricks-sql-connector
-opentelemetry-api==1.45.2
+opentelemetry-api==1.46.1
     # via
     #   fastapi
     #   google-api-core
-oracledb==26.1.0
+oracledb==26.2.0
     # via sfs-plugin-connector-oracle (plugins/sfs-plugin-connector-oracle/pyproject.toml)
 orjson==3.13.0 ; platform_python_implementation != 'PyPy'
     # via trino
-packaging==26.3
+packaging==26.4
     # via
     #   google-cloud-bigquery
     #   matplotlib
@@ -254,7 +255,7 @@ packaging==26.3
     #   pytest
     #   sqlalchemy-bigquery
     #   sqlalchemy-redshift
-pandas==3.1.1
+pandas==3.1.2
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   sfs-plugin-connector-onelake (plugins/sfs-plugin-connector-onelake/pyproject.toml)
@@ -269,13 +270,13 @@ pefile==2024.8.26 ; sys_platform == 'win32'
     # via pyinstaller
 pillow==13.0.0
     # via matplotlib
-plotly==7.1.0
+plotly==7.2.0
     # via flow-studio-backend (backend/pyproject.toml)
 pluggy==1.7.0
     # via pytest
-polars==2.1.0
+polars==2.2.0
     # via flow-studio-backend (backend/pyproject.toml)
-polars-runtime-32==2.1.0
+polars-runtime-32==2.2.0
     # via polars
 propcache==0.5.4
     # via
@@ -290,9 +291,9 @@ protobuf==6.33.6
     #   grpcio-status
     #   proto-plus
     #   snowflake-connector-python
-psycopg==3.3.8
+psycopg==3.3.9
     # via flow-studio-backend (backend/pyproject.toml)
-psycopg-binary==3.3.8 ; implementation_name != 'pypy'
+psycopg-binary==3.3.9 ; implementation_name != 'pypy'
     # via psycopg
 psycopg2-binary==2.9.13
     # via sfs-plugin-connector-redshift (plugins/sfs-plugin-connector-redshift/pyproject.toml)
@@ -310,15 +311,15 @@ pybreaker==1.4.1
     # via databricks-sql-connector
 pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
     # via cffi
-pydantic==2.14.3
+pydantic==2.14.4
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   fastapi
     #   pydantic-settings
     #   pyiceberg
-pydantic-core==2.50.4
+pydantic-core==2.50.5
     # via pydantic
-pydantic-settings==2.16.2
+pydantic-settings==2.16.4
     # via flow-studio-backend (backend/pyproject.toml)
 pydruid==0.6.9
     # via sfs-plugin-connector-druid (plugins/sfs-plugin-connector-druid/pyproject.toml)
@@ -330,15 +331,15 @@ pyiceberg==0.12.0
     # via flow-studio-backend (backend/pyproject.toml)
 pyinstaller==6.22.3
     # via -r locks/tools.in
-pyinstaller-hooks-contrib==2026.9
+pyinstaller-hooks-contrib==2026.10
     # via pyinstaller
 pyjwt==2.15.1
     # via
     #   databricks-sql-connector
     #   msal
-pymysql==1.2.3
+pymysql==1.2.4
     # via flow-studio-backend (backend/pyproject.toml)
-pyodbc==5.4.0
+pyodbc==5.5.0
     # via flow-studio-backend (backend/pyproject.toml)
 pyparsing==3.3.3
     # via
@@ -365,7 +366,7 @@ pytest==9.2.0
     #   sfs-plugin-powerbi (plugins/sfs-plugin-powerbi/pyproject.toml)
     #   sfs-plugin-tm1 (plugins/sfs-plugin-tm1/pyproject.toml)
     #   pytest-asyncio
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
     # via flow-studio-backend (backend/pyproject.toml)
 python-dateutil==2.9.0.post0
     # via
@@ -381,7 +382,7 @@ python-dotenv==1.2.4
     # via
     #   pydantic-settings
     #   uvicorn
-python-multipart==0.0.33
+python-multipart==0.0.34
     # via flow-studio-backend (backend/pyproject.toml)
 pytz==2026.6
     # via
@@ -393,7 +394,7 @@ pywin32==312 ; sys_platform == 'win32'
     # via pypiwin32
 pywin32-ctypes==0.2.3 ; sys_platform == 'win32'
     # via pyinstaller
-pyyaml==6.0.3
+pyyaml==6.0.4
     # via uvicorn
 requests==2.34.2
     # via
@@ -425,13 +426,13 @@ setuptools==84.2.1
     # via pyinstaller
 six==1.17.0
     # via python-dateutil
-snowflake-connector-python==5.2.0
+snowflake-connector-python==5.3.0
     # via
     #   sfs-plugin-connector-snowflake (plugins/sfs-plugin-connector-snowflake/pyproject.toml)
     #   snowflake-sqlalchemy
 snowflake-sqlalchemy==2.1.0
     # via sfs-plugin-connector-snowflake (plugins/sfs-plugin-connector-snowflake/pyproject.toml)
-sqlalchemy==2.0.57
+sqlalchemy==2.0.59
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   clickhouse-sqlalchemy
@@ -441,11 +442,11 @@ sqlalchemy==2.0.57
     #   sqlalchemy-bigquery
     #   sqlalchemy-redshift
     #   trino
-sqlalchemy-bigquery==1.17.3
+sqlalchemy-bigquery==1.19.0
     # via sfs-plugin-connector-bigquery (plugins/sfs-plugin-connector-bigquery/pyproject.toml)
 sqlalchemy-redshift==1.0.0
     # via sfs-plugin-connector-redshift (plugins/sfs-plugin-connector-redshift/pyproject.toml)
-sqlglot==30.30.0
+sqlglot==30.38.0
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   ibis-framework
@@ -461,9 +462,9 @@ threadpoolctl==3.8.0
     # via scikit-learn
 thrift==0.25.0
     # via databricks-sql-connector
-tm1py==2.4.1
+tm1py==2.6.0
     # via sfs-plugin-tm1 (plugins/sfs-plugin-tm1/pyproject.toml)
-tomlkit==0.15.2
+tomlkit==0.15.3
     # via snowflake-connector-python
 toolz==1.2.0
     # via ibis-framework
@@ -511,7 +512,7 @@ urllib3==2.8.0
     # via
     #   databricks-sql-connector
     #   requests
-uvicorn==0.54.0
+uvicorn==0.56.0
     # via flow-studio-backend (backend/pyproject.toml)
 uvloop==0.23.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'
     # via uvicorn
@@ -529,7 +530,7 @@ wrapt==2.5.2
     # via deprecated
 yarl==1.25.1
     # via aiohttp
-zstandard==0.25.0
+zstandard==0.26.0
     # via
     #   pyiceberg
     #   trino
