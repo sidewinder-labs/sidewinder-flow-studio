@@ -77,9 +77,11 @@ def test_registers_as_a_storage_type_and_round_trips_delta(tmp_path, monkeypatch
         from deltalake import DeltaTable
         monkeypatch.setattr(DeltaTable, "__init__", _local_open(DeltaTable.__init__))
         assert sorted(ctx["read_delta"]("loans", "lake")["v"]) == [2, 9]     # resolved under Tables/ too
+        # The URI read_delta resolved (a file:// URI, so "/" on every OS);
+        # taken before the check below opens the table itself by local path.
+        assert seen_uris[-1].endswith("/Sales.Lakehouse/Tables/loans")
         table = DeltaTable(str(tmp_path / "Sales.Lakehouse" / "Tables" / "loans")).to_pandas().sort_values("dt")
         assert table["v"].tolist() == [9, 2]
-        assert seen_uris[-1].endswith("/Sales.Lakehouse/Tables/loans")
         with pytest.raises(ValueError, match="storage connection"):
             ctx["get_engine"]("lake")
     finally:
