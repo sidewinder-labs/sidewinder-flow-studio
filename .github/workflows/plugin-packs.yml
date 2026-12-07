@@ -114,8 +114,21 @@ jobs:
           umask 077 && printf '%s\n' "$PLUGIN_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
           packs=$(find ../dist -name '*.zip')
           python -m app.packs.tools sign $packs --key "$RUNNER_TEMP/key.pem" --kid "${{ vars.PLUGIN_SIGNING_KID }}"
-          npx --yes wrangler@4 r2 object get sfs-plugin-packs/catalog.json --remote --file "$RUNNER_TEMP/previous.json" || echo "no catalog yet"
-          python -m app.packs.tools catalog $packs --previous "$RUNNER_TEMP/previous.json" \
+          # The current catalog, straight from R2 (not the Worker's 5-minute cache):
+          # the new one is built on it, so every earlier version stays listed. A
+          # failed read only counts as "first catalog" when the Worker confirms
+          # the bucket has none; anything else (a bad token, a network error)
+          # stops here rather than publish a catalog that drops every old version.
+          previous=()
+          if npx --yes wrangler@4 r2 object get sfs-plugin-packs/catalog.json --remote --file "$RUNNER_TEMP/previous.json"; then
+            previous=(--previous "$RUNNER_TEMP/previous.json")
+          elif curl -sS https://plugins.sidewinderlabs.dev/catalog.json | grep -q '"no catalog published yet"'; then
+            echo "No catalog yet: publishing the first one"
+          else
+            echo "::error::Couldn't read the current catalog from R2 (see above); not publishing"
+            exit 1
+          fi
+          python -m app.packs.tools catalog $packs "${previous[@]}" \
             --key "$RUNNER_TEMP/key.pem" --kid "${{ vars.PLUGIN_SIGNING_KID }}" --out "$RUNNER_TEMP/catalog.json"
           rm -f "$RUNNER_TEMP/key.pem"
           for z in $packs; do
