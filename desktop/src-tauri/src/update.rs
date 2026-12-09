@@ -81,6 +81,11 @@ async fn check(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     crate::stop_backend(app);
     update.install(bytes)?;         // on Windows this hands over to the installer and exits
     log(app, "installed; restarting");
+    relaunch(app);
+}
+
+/// Start the app again (a new AppImage mount on Linux) and exit this one.
+pub(crate) fn relaunch(app: &AppHandle) -> ! {
     #[cfg(target_os = "linux")]
     forget_appimage_mount();
     app.restart();

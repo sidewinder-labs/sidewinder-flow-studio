@@ -1,7 +1,7 @@
 """Restarting SFS from inside the app (Plugins and Settings → Restart now).
 
 Only where something starts SFS again: Docker (restart: unless-stopped) and
-the desktop app (it offers Restart when the backend exits with code 3).
+the desktop app (the shell relaunches when the backend exits with code 3).
 """
 import asyncio
 import os

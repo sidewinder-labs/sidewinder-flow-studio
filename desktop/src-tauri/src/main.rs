@@ -70,17 +70,25 @@ fn utc_now() -> String {
     format!("{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-/// The backend ended while the app was in use: say so, offer a restart.
+/// The exit code with which the backend asks to be restarted (Plugins and
+/// Settings → Restart now; app.core.restart.EXIT_CODE).
+const RESTART_EXIT_CODE: i32 = 3;
+
+/// The backend ended while the app was in use: restart if it asked to,
+/// otherwise say so and offer a restart.
 fn backend_died(app: &AppHandle, log_path: &Path) {
-    let status = app
+    let exit = app
         .state::<Backend>()
         .0
         .lock()
         .unwrap()
         .as_mut()
-        .and_then(|c| c.wait().ok())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| "unknown status".into());
+        .and_then(|c| c.wait().ok());
+    if exit.and_then(|s| s.code()) == Some(RESTART_EXIT_CODE) {
+        shell_log(app, "backend asked for a restart");
+        update::relaunch(app);
+    }
+    let status = exit.map(|s| s.to_string()).unwrap_or_else(|| "unknown status".into());
     shell_log(app, &format!("backend stopped unexpectedly ({status})"));
     let app = app.clone();
     let message = format!(
@@ -95,7 +103,7 @@ fn backend_died(app: &AppHandle, log_path: &Path) {
         .buttons(MessageDialogButtons::OkCancelCustom("Restart".into(), "Close".into()))
         .show(move |restart| {
             if restart {
-                app.restart();
+                update::relaunch(&app);
             } else {
                 app.exit(1);
             }
