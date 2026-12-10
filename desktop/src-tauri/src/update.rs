@@ -76,12 +76,59 @@ async fn check(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    stage_packs(app, &update).await;
     let bytes = update.download(|_, _| {}, || {}).await?;
     log(app, "downloaded; installing");
     crate::stop_backend(app);
     update.install(bytes)?;         // on Windows this hands over to the installer and exits
     log(app, "installed; restarting");
     relaunch(app);
+}
+
+/// Before installing: ask the backend to download the plugin packs that won't
+/// fit the new version (app/packs/stage.py), so they install on its first
+/// start without a connection. latest.json says what the new version runs
+/// ("sfs": plugin API and Python ABI); a release without it skips this. Never
+/// stops the update: the new version installs whatever is missing on start.
+async fn stage_packs(app: &AppHandle, update: &tauri_plugin_updater::Update) {
+    let Some(sfs) = update.raw_json.get("sfs") else { return };
+    let port = crate::BACKEND_PORT.load(std::sync::atomic::Ordering::SeqCst);
+    if port == 0 {
+        return;
+    }
+    let body = serde_json::json!({
+        "sfs_version": update.version,
+        "plugin_api": sfs.get("plugin_api"),
+        "python_abi": sfs.get("python_abi"),
+    })
+    .to_string();
+    let result = tauri::async_runtime::spawn_blocking(move || post_local(port, "/api/plugins/stage", &body)).await;
+    match result {
+        Ok(Ok(reply)) => log(app, &format!("staged plugin packs: {reply}")),
+        Ok(Err(e)) => log(app, &format!("staging plugin packs failed: {e}")),
+        Err(e) => log(app, &format!("staging plugin packs failed: {e}")),
+    }
+}
+
+/// POST JSON to the backend on 127.0.0.1 and return the response body. Plain
+/// HTTP/1.1 over a socket: one local call doesn't warrant an HTTP client crate.
+fn post_local(port: u16, path: &str, body: &str) -> std::io::Result<String> {
+    use std::io::Read;
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let mut s = TcpStream::connect(("127.0.0.1", port))?;
+    s.set_read_timeout(Some(Duration::from_secs(300)))?;     // downloads several packs
+    s.set_write_timeout(Some(Duration::from_secs(10)))?;
+    write!(s, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\n\
+               Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())?;
+    let mut reply = String::new();
+    s.read_to_string(&mut reply)?;
+    let status = reply.lines().next().unwrap_or_default().to_string();
+    let content = reply.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or_default();
+    if !status.contains(" 200 ") {
+        return Err(std::io::Error::other(format!("{status} {}", content.chars().take(300).collect::<String>())));
+    }
+    Ok(content.chars().take(500).collect())
 }
 
 /// Start the app again (a new AppImage mount on Linux) and exit this one.

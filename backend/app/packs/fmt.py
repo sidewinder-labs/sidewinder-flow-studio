@@ -64,8 +64,10 @@ def version_tuple(v: str) -> tuple:
     return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-+]", str(v))[:4])
 
 
-def compatible(manifest: dict, sfs_version: str, *, platform: str | None = None, abi: str | None = None) -> str | None:
-    """None if the pack fits this app; else why not."""
+def compatible(manifest: dict, sfs_version: str, *, platform: str | None = None, abi: str | None = None,
+               api: tuple | None = None) -> str | None:
+    """None if the pack fits this app (or the app described by sfs_version,
+    platform, abi and plugin api: an update about to be installed); else why not."""
     platform, abi = platform or current_platform(), abi or current_abi()
     if manifest.get("platform") not in (platform, "any"):
         return f"built for {manifest.get('platform')}, this is {platform}"
@@ -75,7 +77,7 @@ def compatible(manifest: dict, sfs_version: str, *, platform: str | None = None,
     if v < version_tuple(manifest["sfs_min"]):
         return f"needs SFS {manifest['sfs_min']} or newer"
     if manifest.get("requires_api"):
-        have = plugin_api()
+        have = tuple(api) if api else plugin_api()
         if not api_fits(manifest["requires_api"], have):
             return f"needs plugin API {manifest['requires_api']}, this SFS has {'.'.join(map(str, have))}"
         return None

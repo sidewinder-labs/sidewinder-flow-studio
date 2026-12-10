@@ -270,6 +270,8 @@ jobs:
             exit 0
           fi
           version="$(python3 -c "import json;print(json.load(open('desktop/src-tauri/tauri.conf.json'))['version'])")"
+          # What the release runs, so the app being updated can stage plugin packs first
+          export SFS_PLUGIN_API="$(cd backend && python -c "from app.engine.registry import PLUGIN_API_VERSION as v; print('.'.join(map(str, v)))")"
           python3 desktop/scripts/latest_json.py assets "$version" \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" \
             "Release notes: https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"

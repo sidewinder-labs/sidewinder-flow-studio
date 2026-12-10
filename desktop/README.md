@@ -92,6 +92,13 @@ app.
 - `latest.json` is written by CI (`scripts/latest_json.py`) and attached to the
   draft release. `releases/latest` only points at published releases, so
   nothing is offered until you publish the draft.
+- **Plugin packs are staged before the update.** `latest.json` also says what
+  the new version runs (`"sfs"`: its plugin API and each platform's Python).
+  After *Install and restart* and before installing, the app downloads, for
+  every installed pack that won't fit the new version, the newest one that
+  does (`POST /api/plugins/stage`, `app/packs/stage.py`). The new version
+  installs them on its first start without a connection. Staging never stops
+  an update; whatever it missed is installed from the catalog on first start.
 - Updatable: the AppImage and both Windows installers. A `.deb`
   install is left to the package manager (no check).
 - `SFS_NO_UPDATE_CHECK=1` turns the check off; `SFS_AUTO_UPDATE=1` installs

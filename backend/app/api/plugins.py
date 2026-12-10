@@ -92,6 +92,26 @@ async def install(body: InstallIn, request: Request):
     return _view(request.app.version)
 
 
+class StageIn(BaseModel):
+    sfs_version: str
+    plugin_api: str                               # "2.4"
+    python_abi: str | dict[str, str]              # "cp313", or by platform
+
+
+@router.post("/stage")
+async def stage(body: StageIn):
+    """Desktop, before installing an update: download the packs that won't
+    fit the new version, so they install on its first start without a
+    connection (app/packs/stage.py). Never fails the update."""
+    from app.packs import stage as staging
+    from app.packs.fmt import current_platform
+    abi = body.python_abi if isinstance(body.python_abi, str) else body.python_abi.get(current_platform())
+    if not abi:
+        return {"staged": [], "failed": [], "skipped": f"no Python version given for {current_platform()}"}
+    api = tuple(int(x) for x in body.plugin_api.split(".")[:2])
+    return await run_in_threadpool(staging.stage, body.sfs_version, api, abi)
+
+
 @router.post("/upload")
 async def upload(request: Request, file: UploadFile = File(...)):
     """Install a signed pack from a file (no connection needed). Same checks as the catalog."""

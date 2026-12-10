@@ -516,3 +516,61 @@ def test_a_connector_pack_an_update_disabled_is_replaced_by_one_that_fits(env, m
         assert migrate.run("2.3.0", http=http) == []                          # loaded now: nothing to do
     finally:
         connectors.TYPES.pop("packdb", None)
+
+
+def _catalog_http(env, doc, zips):
+    packs_client, _ = mock_server(env, zips)
+    return httpx.Client(transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, json=doc) if req.url.path.endswith("/catalog.json") else packs_client.get(str(req.url))))
+
+
+def test_packs_that_wont_fit_an_update_are_staged_before_it_and_installed_offline_after(env, monkeypatch):
+    from app.packs import stage
+    old = build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR, dep=False), sfs="2.1")
+    fits = build(env, plugin_src(env["tmp"] / "f", pid="packfits", dep=False,
+                                 tool_sfs=CONNECTOR.replace("packdb", "fitdb").replace(">=2.1,<3", ">=2.1,<4")), sfs="2.1")
+    store.install_zip(old, "2.3.0")
+    store.install_zip(fits, "2.3.0")
+    new = build(env, plugin_src(env["tmp"] / "n", version="0.2.0", tool_sfs=CONNECTOR.replace(">=2.1,<3", ">=3.0,<4"),
+                                dep=False), sfs="2.1")
+    http = _catalog_http(env, signed(env, [old, new, fits], when="2026-12-10T00:00:00Z"), [new])
+
+    # The update will run plugin API 3.0: packtest 0.1.0 (<3) won't fit, packfits (<4) will
+    got = stage.stage("3.0.0", (3, 0), current_abi(), http=http)
+    assert got == {"staged": [{"id": "packtest", "version": "0.2.0"}], "failed": []}
+
+    # Still on the old version (the update hasn't run): kept for later, nothing installed
+    assert stage.install_staged("2.3.0") == [] and (store.folder() / "staged").exists()
+
+    # The new version's first start: installed with no network at all, then tidied up
+    monkeypatch.setattr(registry, "PLUGIN_API_VERSION", (3, 0))
+    assert stage.install_staged("3.0.0") == ["packtest"]
+    assert store.load_state()["packs"]["packtest"]["version"] == "0.2.0"
+    assert not (store.folder() / "staged").exists()
+
+
+def test_staging_without_the_catalog_reports_it_and_changes_nothing(env):
+    from app.packs import stage
+    store.install_zip(build(env, plugin_src(env["tmp"], tool_sfs=CONNECTOR, dep=False), sfs="2.1"), "2.3.0")
+    down = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(503)))
+    got = stage.stage("3.0.0", (3, 0), current_abi(), http=down)
+    assert got["staged"] == [] and got["failed"][0]["id"] == "packtest"
+    assert stage.install_staged("3.0.0") == []
+    assert store.load_state()["packs"]["packtest"]["version"] == "0.1.0"
+
+
+def test_the_stage_endpoint_takes_this_platforms_python_from_latest_json(env, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api import plugins as plugins_api
+    from app.packs import stage
+    calls = []
+    monkeypatch.setattr(stage, "stage", lambda *a, **k: calls.append(a) or {"staged": [], "failed": []})
+    app = FastAPI(version="2.3.0")
+    app.include_router(plugins_api.router, prefix="/api/plugins")
+    c = TestClient(app)
+    body = {"sfs_version": "2.4.0", "plugin_api": "2.4", "python_abi": {PLAT: "cp314", "other-x64": "cp313"}}
+    assert c.post("/api/plugins/stage", json=body).json() == {"staged": [], "failed": []}
+    assert calls == [("2.4.0", (2, 4), "cp314")]
+    r = c.post("/api/plugins/stage", json={**body, "python_abi": {"other-x64": "cp313"}}).json()
+    assert r["skipped"] and len(calls) == 1

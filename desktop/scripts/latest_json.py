@@ -2,6 +2,11 @@
 
     python latest_json.py <assets dir> <version> <download base URL> [notes]
 
+Set SFS_PLUGIN_API (e.g. "2.4") to add what the release runs, for staging
+plugin packs before the update (app/packs/stage.py):
+"sfs": {"plugin_api": "2.4", "python_abi": {"desktop-linux-x64": "cp313", …}},
+the Python ABI of each platform read from its bundled-distributions-*.json.
+
 <assets dir> holds the release assets of every platform, with each update
 package next to its signature (<file>.sig, written by `tauri build` when the
 signing key is set). <download base URL> is where the assets will be served,
@@ -13,6 +18,7 @@ only once it is published (drafts and pre-releases are not "latest").
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,9 +46,17 @@ def manifest(assets: Path, version: str, base_url: str, notes: str = "") -> dict
             platforms[key] = entry
     if not platforms:
         raise SystemExit(f"no signed update packages in {assets}")
-    return {"version": version.lstrip("v"), "notes": notes,
-            "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "platforms": platforms}
+    out = {"version": version.lstrip("v"), "notes": notes,
+           "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "platforms": platforms}
+    api = os.environ.get("SFS_PLUGIN_API", "").strip()
+    if api:
+        abi = {}
+        for f in sorted(assets.glob("bundled-distributions-*.json")):
+            d = json.loads(f.read_text(encoding="utf-8"))
+            abi[d["platform"]] = d["python_abi"]
+        out["sfs"] = {"plugin_api": api, "python_abi": abi}
+    return out
 
 
 if __name__ == "__main__":

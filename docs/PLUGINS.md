@@ -701,6 +701,15 @@ workflow for that version → re-run the desktop workflow's `update-manifest`
 job → publish the release. Packs can also be released on their own at any
 time (a driver update), without an app release.
 
+**Staging before a desktop update.** When an update changes the plugin API's
+major version or the bundled Python, the packs installed now stop fitting. So
+before the desktop app installs an update, it downloads the newest catalog
+version of each such pack that fits the new release into `plugins/staged/`,
+using what `latest.json` says the release runs. The new version installs them
+on its first start, before plugins load, with no network. A pack the catalog
+has no fitting build for isn't staged; the first-start migration tries again
+then. Servers aren't updated in place, so this is desktop only.
+
 **The plugin-signing key** is separate from the licence key. Its private half
 lives only in the `plugin-signing` environment secret `PLUGIN_SIGNING_KEY`
 (key id in the variable `PLUGIN_SIGNING_KID`); its public half is in

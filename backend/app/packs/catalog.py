@@ -81,7 +81,7 @@ def _pack_for(version: dict, platform: str, abi: str) -> dict | None:
     return None
 
 
-def offers(cat: dict | None, sfs_version: str, *, platform=None, abi=None) -> list[dict]:
+def offers(cat: dict | None, sfs_version: str, *, platform=None, abi=None, api=None) -> list[dict]:
     """Each catalog plugin with its compatible versions, newest first (only
     versions with a pack for this platform and Python, and sfs range that fits)."""
     platform, abi = platform or current_platform(), abi or current_abi()
@@ -91,7 +91,7 @@ def offers(cat: dict | None, sfs_version: str, *, platform=None, abi=None) -> li
         for v in p.get("versions") or []:
             pack = _pack_for(v, platform, abi)
             if pack and not compatible({**v, "platform": pack["platform"], "python_abi": pack["python_abi"]},
-                                       sfs_version, platform=platform, abi=abi):
+                                       sfs_version, platform=platform, abi=abi, api=api):
                 fits.append(v["version"])
         fits.sort(key=version_tuple, reverse=True)
         out.append({k: p.get(k) for k in ("id", "name", "description", "edition", "licence_feature",
@@ -160,7 +160,6 @@ def save_licence(text: str) -> dict:
 # ── download and install ─────────────────────────────────────────────────────
 
 def download_and_install(plugin_id: str, version: str | None, sfs_version: str, *, http=None, keys=None) -> dict:
-    import httpx
     cat = cached(keys=keys)
     if cat is None:
         raise PackError("no catalog yet: refresh the catalog first (needs a connection)")
@@ -172,12 +171,26 @@ def download_and_install(plugin_id: str, version: str | None, sfs_version: str, 
     if version not in offer["versions"]:
         raise PackError(f"{plugin_id} {version} doesn't fit this SFS")
     v = next(x for x in plugin["versions"] if x["version"] == version)
-    pack = _pack_for(v, current_platform(), current_abi())
+    tmp = download(plugin, v, current_platform(), current_abi(), http=http)
+    try:
+        return store.install_zip(tmp, sfs_version, keys=keys)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def download(plugin: dict, v: dict, platform: str, abi: str, *, http=None, dest: Path | None = None) -> Path:
+    """Download one catalog version's pack for platform/abi and check it
+    against the catalog's checksum. Returns the file (in dest, or a temporary
+    file in the packs folder); the signature is checked when it's installed."""
+    import httpx
+    pack = _pack_for(v, platform, abi)
+    if pack is None:
+        raise PackError(f"{plugin.get('id')} {v.get('version')} has no pack for {platform} ({abi})")
     headers = {}
     if plugin.get("edition") == "enterprise":
         text = licence_text()
         if not text:
-            raise PackError(f"{plugin.get('name', plugin_id)} is an Enterprise plugin: add your licence key first")
+            raise PackError(f"{plugin.get('name', plugin.get('id'))} is an Enterprise plugin: add your licence key first")
         headers["Authorization"] = f"Licence {text}"
     client = http or httpx.Client(timeout=120, follow_redirects=True)
     r = client.get(f"{url()}/{pack['path'].lstrip('/')}", headers=headers)
@@ -189,12 +202,12 @@ def download_and_install(plugin_id: str, version: str | None, sfs_version: str, 
         raise PackError(f"the catalog refused the download: {reason}")
     if r.status_code >= 400:
         raise PackError(f"the download failed (HTTP {r.status_code})")
-    fd, tmp = tempfile.mkstemp(suffix=".zip", dir=store.root())
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(r.content)
-        if file_sha256(Path(tmp)) != pack["sha256"]:
-            raise PackError("the downloaded file doesn't match the catalog's checksum")
-        return store.install_zip(Path(tmp), sfs_version, keys=keys)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
+    if dest is None:
+        fd, name = tempfile.mkstemp(suffix=".zip", dir=store.root())
+        os.close(fd)
+        dest = Path(name)
+    dest.write_bytes(r.content)
+    if file_sha256(dest) != pack["sha256"]:
+        dest.unlink(missing_ok=True)
+        raise PackError("the downloaded file doesn't match the catalog's checksum")
+    return dest

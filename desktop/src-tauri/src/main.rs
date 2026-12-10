@@ -28,6 +28,9 @@ const LOG_ROTATE_BYTES: u64 = 5 * 1024 * 1024;
 
 struct Backend(Mutex<Option<Child>>);
 
+/// The port the backend listens on (127.0.0.1), once it is ready.
+pub(crate) static BACKEND_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
 /// Set while the app is stopping the backend on purpose (exit, update), so its
 /// end isn't reported as a crash.
 static STOPPING: AtomicBool = AtomicBool::new(false);
@@ -182,6 +185,7 @@ fn start_backend(app: &AppHandle) -> Result<(), String> {
                 if let Some(port) = line.strip_prefix(READY_PREFIX) {
                     if let (Ok(port), Some(window)) = (port.trim().parse::<u16>(), app.get_webview_window("main")) {
                         ready.store(true, Ordering::SeqCst);
+                        BACKEND_PORT.store(port, Ordering::SeqCst);
                         let url = Url::parse(&format!("http://127.0.0.1:{port}/")).expect("valid url");
                         let _ = window.navigate(url);
                     }

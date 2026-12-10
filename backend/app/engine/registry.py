@@ -440,6 +440,11 @@ def load_plugins() -> list[dict]:
 
     # Servers: packs from SFS_PACKS_DIR / SFS_INSTALL_PACKS first (app/packs/auto.py)
     try:
+        from app.packs import stage
+        stage.install_staged(APP_VERSION)        # packs downloaded before a desktop update
+    except Exception as exc:                     # noqa: BLE001
+        log.error("Installing staged plugin packs failed: %s", exc)
+    try:
         from app.packs import auto
         auto.run(APP_VERSION)
     except Exception as exc:                     # never stops startup
