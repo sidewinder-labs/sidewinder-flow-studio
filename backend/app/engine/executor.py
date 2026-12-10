@@ -1387,7 +1387,7 @@ async def _execute_flow(
         )
         try:
             if pconf.get("target", "local") == "local":
-                table = report_store.load_persist(tname)
+                table = await asyncio.to_thread(report_store.load_persist, tname)
             else:
                 url = connection_urls.get(pconf["target"])
                 if not url:
@@ -1622,7 +1622,9 @@ async def _execute_flow(
                     ptarget = pconf.get("target", "local")
                     out_arrow = out_table if spec.output_mode == "arrow" else pa.Table.from_pandas(df_out)
                     if ptarget == "local":
-                        report_store.persist_frame(tname, out_arrow)
+                        # Off the event loop: it waits while persisted data is compacted
+                        await asyncio.to_thread(report_store.persist_frame, tname, out_arrow,
+                                                {"project_id": project_id, "flow_id": flow_id, "node_id": node_id})
                     else:
                         url = connection_urls.get(ptarget)
                         if not url:

@@ -203,9 +203,10 @@ def list_cached() -> dict:
             log.warning("explore: persist.duckdb unavailable: %s", exc)
         else:
             try:
+                from app.core.report_store import user_tables_sql
                 for name, rows, cols in con.execute(
-                        "SELECT table_name, estimated_size, column_count FROM duckdb_tables()"
-                        " ORDER BY table_name").fetchall():
+                        "SELECT table_name, estimated_size, column_count FROM duckdb_tables() WHERE "
+                        + user_tables_sql() + " ORDER BY table_name").fetchall():
                     persisted.append({"kind": "persist", "table": name, "rows": rows, "columns": cols,
                                       "label": name, "node": persisted_by.get(name)})
             finally:

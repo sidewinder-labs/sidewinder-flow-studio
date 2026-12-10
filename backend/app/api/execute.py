@@ -1,4 +1,5 @@
 """Execute API."""
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -145,7 +146,7 @@ class FlushPersistRequest(BaseModel):
 async def flush_persist(body: FlushPersistRequest, db: AsyncSession = Depends(get_db)):
     from app.core import report_store
     if body.target == "local":
-        report_store.drop_persist(body.table_name)
+        await run_in_threadpool(report_store.drop_persist, body.table_name)
     else:
         import sqlalchemy as sa
         urls = await _build_connection_urls(db)

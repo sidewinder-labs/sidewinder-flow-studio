@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -106,52 +107,82 @@ def flush_report(name: str) -> None:
 
 
 # ── Persist (checkpoints) ─────────────────────────────────────────────────────
+#
+# Every read and write of persist.duckdb in this process goes through
+# PERSIST_LOCK, and so does compaction (app.services.persist_service), which
+# swaps the file: a run that persists while compaction runs waits for it.
+# Explore attaches the file read-only on its own, briefly.
 
-def persist_frame(table_name: str, table: pa.Table) -> int:
-    import duckdb
+PERSIST_LOCK = threading.RLock()
+META_TABLE = "_sfs_persist_meta"        # sanitize_table never yields a leading "_"
+
+
+def _write_meta(con, tbl: str, rows: int, writer: dict | None) -> None:
+    con.execute(f"""CREATE TABLE IF NOT EXISTS {META_TABLE} (
+        table_name VARCHAR PRIMARY KEY, written_at DOUBLE, project_id VARCHAR,
+        flow_id VARCHAR, node_id VARCHAR, row_count BIGINT)""")
+    w = writer or {}
+    con.execute(f"INSERT OR REPLACE INTO {META_TABLE} VALUES (?, ?, ?, ?, ?, ?)",
+                [tbl, time.time(), w.get("project_id"), w.get("flow_id"), w.get("node_id"), rows])
+
+
+def persist_frame(table_name: str, table: pa.Table, writer: dict | None = None) -> int:
+    """Write the table, replacing it, and record when and by which node
+    (writer: project_id, flow_id, node_id) in the metadata table."""
     tbl = sanitize_table(table_name)
-    con = _connect_rw(_persist_db())
-    try:
-        con.register("_incoming", table)
-        con.execute(f'CREATE OR REPLACE TABLE "{tbl}" AS SELECT * FROM _incoming')
-    finally:
-        con.close()
+    with PERSIST_LOCK:
+        con = _connect_rw(_persist_db())
+        try:
+            con.register("_incoming", table)
+            con.execute(f'CREATE OR REPLACE TABLE "{tbl}" AS SELECT * FROM _incoming')
+            _write_meta(con, tbl, table.num_rows, writer)
+        finally:
+            con.close()
     return table.num_rows
 
 
 def load_persist(table_name: str) -> pa.Table:
     import duckdb
     tbl = sanitize_table(table_name)
-    con = duckdb.connect(_persist_db(), read_only=True)
-    try:
-        from app.core.duckdb_arrow import query_to_arrow
-        return query_to_arrow(con, f'SELECT * FROM "{tbl}"')
-    finally:
-        con.close()
+    with PERSIST_LOCK:
+        con = duckdb.connect(_persist_db(), read_only=True)
+        try:
+            from app.core.duckdb_arrow import query_to_arrow
+            return query_to_arrow(con, f'SELECT * FROM "{tbl}"')
+        finally:
+            con.close()
 
 
 def has_persist(table_name: str) -> bool:
     import duckdb
     tbl = sanitize_table(table_name)
-    if not Path(_persist_db()).exists():
-        return False
-    con = duckdb.connect(_persist_db(), read_only=True)
-    try:
-        r = con.execute(
-            "SELECT 1 FROM information_schema.tables WHERE table_name = ?", [tbl]
-        ).fetchone()
-        return r is not None
-    except Exception:
-        return False
-    finally:
-        con.close()
+    with PERSIST_LOCK:
+        if not Path(_persist_db()).exists():
+            return False
+        con = duckdb.connect(_persist_db(), read_only=True)
+        try:
+            r = con.execute(
+                "SELECT 1 FROM information_schema.tables WHERE table_name = ?", [tbl]
+            ).fetchone()
+            return r is not None
+        except Exception:
+            return False
+        finally:
+            con.close()
 
 
 def drop_persist(table_name: str) -> None:
-    import duckdb
     tbl = sanitize_table(table_name)
-    con = _connect_rw(_persist_db())
-    try:
-        con.execute(f'DROP TABLE IF EXISTS "{tbl}"')
-    finally:
-        con.close()
+    with PERSIST_LOCK:
+        con = _connect_rw(_persist_db())
+        try:
+            con.execute(f'DROP TABLE IF EXISTS "{tbl}"')
+            if con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = ?", [META_TABLE]).fetchone():
+                con.execute(f"DELETE FROM {META_TABLE} WHERE table_name = ?", [tbl])
+        finally:
+            con.close()
+
+
+def user_tables_sql() -> str:
+    """duckdb_tables() filter for the persisted tables themselves (not SFS's own)."""
+    return "table_name NOT LIKE '\\_sfs\\_%' ESCAPE '\\'"

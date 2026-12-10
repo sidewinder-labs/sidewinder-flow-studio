@@ -15,7 +15,7 @@ from __future__ import annotations
 from app.core import frame_cache, report_store
 from app.engine.active_runs import running_flows
 from app.scheduler.scheduler import scheduled_flow_ids, sync_schedules
-from app.services import project_service
+from app.services import persist_service, project_service
 
 
 class Busy(Exception):
@@ -24,15 +24,7 @@ class Busy(Exception):
 
 def local_persist_tables(flows: list[dict]) -> set[str]:
     """Names of the local persisted tables these flows write (as the executor names them)."""
-    out = set()
-    for flow in flows:
-        for n in flow.get("nodes", []):
-            data = n.get("data") or {}
-            conf = data.get("persist") or {}
-            if conf.get("enabled") and conf.get("target", "local") == "local":
-                name = conf.get("table_name") or data.get("label", n.get("type", ""))
-                out.add(report_store.sanitize_table(name))
-    return out
+    return persist_service.local_tables(flows)
 
 
 def _tables_kept_elsewhere(except_project: str) -> set[str]:

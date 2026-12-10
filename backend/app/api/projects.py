@@ -20,6 +20,8 @@ class ProjectSave(BaseModel):
     description: str | None = None
     # When this save removes flows: also drop their persisted tables
     drop_persisted: bool = False
+    # Persisted tables this save stops writing (from /left-behind) to drop too
+    drop_tables: list[str] = []
 
 
 @router.get("/")
@@ -139,6 +141,19 @@ def get_project(pid: str):
     return p
 
 
+class LeftBehindIn(BaseModel):
+    flows: list[dict]
+
+
+@router.post("/{pid}/left-behind")
+def left_behind(pid: str, body: LeftBehindIn):
+    """Persisted tables this save would stop writing and nothing else writes
+    (Persist turned off, the table name changed, the node renamed or deleted),
+    so the editor can offer to drop them. Nothing is changed."""
+    from app.services import persist_service
+    return {"tables": persist_service.left_behind(pid, body.flows)}
+
+
 @router.put("/{pid}")
 def save_project(pid: str, body: ProjectSave):
     # Flows missing from the save are being deleted, however the client removed them.
@@ -148,18 +163,33 @@ def save_project(pid: str, body: ProjectSave):
     except deletion.Busy as exc:
         raise HTTPException(409, str(exc))
     tables = deletion.tables_to_drop(pid, going, staying) if going and body.drop_persisted else []
+    # Only tables this save really leaves behind, decided before it's saved
+    extra = []
+    if body.drop_tables:
+        from app.services import persist_service
+        allowed = {t["table"] for t in persist_service.left_behind(pid, body.flows)}
+        extra = [t for t in body.drop_tables if t in allowed and t not in tables]
 
     # A function renamed or removed in the flow drops its library provenance
     from app.services.function_library import prune
     for flow in body.flows:
         if flow.get("function_provenance"):
             flow["function_provenance"] = prune(flow.get("shared_functions", ""), flow["function_provenance"])
-    result = project_service.save_project(pid, body.model_dump(exclude_none=True, exclude={"drop_persisted"}))
+    # The tables' writers are still running the version being replaced: drop
+    # (or refuse) before the save, so the check sees what is running.
+    dropped = {}
+    if extra:
+        from app.services import persist_service
+        dropped = persist_service.drop(extra)
+    result = project_service.save_project(
+        pid, body.model_dump(exclude_none=True, exclude={"drop_persisted", "drop_tables"}))
     if not result:
         raise HTTPException(404, "Project not found")
     if going:
         deletion.remove_flows(pid, going, result.get("flows", []), tables)
     sync_schedules(pid, result.get("flows", []))
+    if dropped:
+        result = {**result, "persist_dropped": dropped["dropped"], "persist_refused": dropped["refused"]}
     return result
 
 

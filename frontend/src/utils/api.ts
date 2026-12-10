@@ -10,6 +10,32 @@ export interface DeletePreview {
   running: boolean
 }
 
+/** A node whose persist settings write a local persisted table. */
+export interface PersistWriter {
+  project_id: string; project: string; flow_id: string; flow: string; node_id: string; label: string
+}
+
+/** One local persisted table (Meta → Persisted data). */
+export interface PersistedTable {
+  name: string
+  rows: number
+  columns: number
+  size_bytes: number            // an estimate: blocks the table occupies
+  written_at: number | null     // epoch seconds; null for tables written before 2.4
+  writers: PersistWriter[]
+  orphaned: boolean
+}
+
+export interface PersistedData {
+  file_bytes: number
+  used_bytes: number
+  reclaimable_bytes: number
+  tables: PersistedTable[]
+}
+
+/** A persisted table a save would stop writing, with the nodes that wrote it. */
+export interface LeftBehindTable { table: string; nodes: string[] }
+
 /** One entry of the function reference (generated from the helpers' docstrings). */
 export interface HelperDoc {
   name: string
@@ -271,6 +297,13 @@ export const api = {
     restart: () => req<{ restarting: boolean }>('/plugins/restart', { method: 'POST' }),
   },
 
+  persist: {
+    tables:  () => req<PersistedData>('/persist/tables'),
+    drop:    (tables: string[]) => req<{ dropped: string[]; refused: { table: string; reason: string }[] }>(
+      '/persist/drop', { method: 'POST', body: JSON.stringify({ tables }) }),
+    compact: () => req<{ before_bytes: number; after_bytes: number }>('/persist/compact', { method: 'POST' }),
+  },
+
   diagnostics: () => req<{ install: 'docker' | 'desktop' | 'source'; version: string; text: string }>('/diagnostics/'),
 
   projects: {
@@ -279,7 +312,10 @@ export const api = {
     create: (name: string, description?: string) =>
       req<Project>('/projects/', { method: 'POST', body: JSON.stringify({ name, description }) }),
     save: (id: string, payload: object) =>
-      req<Project>(`/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+      req<Project & { persist_dropped?: string[]; persist_refused?: { table: string; reason: string }[] }>(
+        `/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+    leftBehind: (id: string, flows: object[]) =>
+      req<{ tables: LeftBehindTable[] }>(`/projects/${id}/left-behind`, { method: 'POST', body: JSON.stringify({ flows }) }),
     delete: (id: string, dropPersisted = false) =>
       req<{ dropped_tables: string[] }>(`/projects/${id}?drop_persisted=${dropPersisted}`, { method: 'DELETE' }),
     deletePreview: (id: string, flowId?: string) =>

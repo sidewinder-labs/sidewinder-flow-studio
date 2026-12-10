@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Project, Connection, Variable, FlowMeta, NodeExecState, WsEvent, ExploreSource } from '@/types'
+import { askLeftBehind } from '@/components/persist/LeftBehindDialog'
 import { api } from '@/utils/api'
 
 // ── Canvas sync callbacks ─────────────────────────────────────────────────────
@@ -82,7 +83,8 @@ interface AppState {
   openProject: (id: string) => Promise<void>
   closeProject: () => void
   createProject: (name: string, description?: string) => Promise<void>
-  saveProject: () => Promise<void>
+  /** ask: an explicit save (Save, Ctrl+S): offer to drop persisted tables it leaves behind */
+  saveProject: (opts?: { ask?: boolean }) => Promise<void>
   deleteProject: (id: string, dropPersisted?: boolean) => Promise<void>
 
   activeFlow: () => FlowMeta | null
@@ -167,8 +169,8 @@ export const useStore = create<AppState>((set, get) => ({
     }))
   },
 
-  saveProject: async () => {
-    const { activeProject } = get()
+  saveProject: async (opts) => {
+    let { activeProject } = get()
     if (!activeProject) return
     // Sync latest canvas state into store before saving
     if (_getNodes && _getEdges && get().activeFlowId) {
@@ -178,12 +180,22 @@ export const useStore = create<AppState>((set, get) => ({
       const flows = activeProject.flows.map((f) =>
         f.id === flowId ? { ...f, nodes, edges } : f
       )
-      const updated = { ...activeProject, flows }
-      set({ activeProject: updated })
-      await api.projects.save(updated.id, { flows: updated.flows, name: updated.name })
-      return
+      activeProject = { ...activeProject, flows }
+      set({ activeProject })
     }
-    await api.projects.save(activeProject.id, { flows: activeProject.flows, name: activeProject.name })
+    const { id, flows, name } = activeProject
+    let drop_tables: string[] = []
+    if (opts?.ask) {
+      const left = await api.projects.leftBehind(id, flows).catch(() => ({ tables: [] }))
+      if (left.tables.length) {
+        const answer = await askLeftBehind(left.tables)
+        if (answer === null) return                       // cancelled: not saved
+        drop_tables = answer
+      }
+    }
+    const saved = await api.projects.save(id, { flows, name, ...(drop_tables.length ? { drop_tables } : {}) })
+    if (saved.persist_refused?.length)
+      window.alert('Saved, but not dropped:\n' + saved.persist_refused.map((r) => `${r.table}: ${r.reason}`).join('\n'))
   },
 
   deleteProject: async (id, dropPersisted = false) => {

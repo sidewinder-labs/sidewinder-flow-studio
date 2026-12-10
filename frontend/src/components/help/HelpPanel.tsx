@@ -29,6 +29,7 @@ const SHORTCUTS: [string, string][] = [
   ['Double-click a flow tab', 'Rename the flow'],
   ['Double-click a note', 'Edit the note'],
   ['Right-click a Processor', 'Persist its output, resume from it'],
+  ['Meta → Persisted', 'Persisted tables: orphans, drop, compact'],
   ['Ctrl+Enter', 'Run the query (Explore SQL editor)'],
   ['Ctrl+F · Ctrl+H', 'Find · replace (code editor)'],
   ['Ctrl+/', 'Comment or uncomment lines (code editor)'],

@@ -350,6 +350,13 @@ Once persisted, the right-click menu offers:
 
 Configure the target (local DuckDB vs. a DB connection) and table name in the Processor panel's Persist section.
 
+### Persisted data
+
+Local persisted tables all live in one DuckDB file, `persist.duckdb` in the data folder (`reports_data/`). A run replaces its table, so a table doesn't grow run by run. **Meta → Persisted → Open persisted data** lists every table with its rows, an estimate of its size, when it was last written, and the nodes that write it (click one to open it). Several nodes, even in different projects, can write the same table. Tables persisted to a database connection are yours and never appear here.
+
+- **Orphaned** tables are ones no node writes any more: the node was renamed while its table name came from its label, its table name changed, Persist was turned off, or the node was deleted. SFS never drops them on its own (keeping the data is the point of *Resume from persisted*): pick them, filtered with *Orphaned only*, and **Drop**. When you save (Save or Ctrl+S) a change that leaves a table behind and no other node writes it, SFS asks whether to drop it too, unticked by default. A table a running flow writes is never dropped.
+- **Why the file doesn't shrink.** DuckDB reuses the space of a dropped or replaced table for new data, and gives back free space at the end of the file, but space in the middle stays part of the file. **Compact** copies the data into a fresh file, checks that every table and row count matches, and swaps it in, which gives that space back. The page shows how much it would reclaim. It needs free disk space about the size of the data, can't start while a flow is running, and a run that comes to persist meanwhile waits for it. If SFS stops halfway, the original file is kept; the next start tidies up.
+
 ---
 
 ## Connections (all free)

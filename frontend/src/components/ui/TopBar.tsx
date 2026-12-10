@@ -451,7 +451,7 @@ export function TopBar() {
           <>
             <button
               className="btn-ghost"
-              onClick={saveProject}
+              onClick={() => saveProject({ ask: true })}
               title="Save project (Ctrl+S)"
             >
               <Save size={14} />

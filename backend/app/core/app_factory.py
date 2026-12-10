@@ -9,7 +9,7 @@ from pathlib import Path
 from app.core.config import settings
 from app.core.database import init_db
 from app.scheduler.scheduler import start_scheduler, stop_scheduler
-from app.api import projects, connections, execute, metadata, ws, agent, runs, custom_processors, capabilities, diagnostics, explore, plugins
+from app.api import projects, connections, execute, metadata, ws, agent, runs, custom_processors, capabilities, diagnostics, explore, persist, plugins
 from app.api import function_library
 from app.api import auth as auth_api
 from app.auth.guard import OriginCheck, guard
@@ -55,6 +55,11 @@ async def lifespan(app: FastAPI):
         await close_interrupted_runs()
     except Exception as _exc:                              # noqa: BLE001
         import logging; logging.getLogger("sfs").error("Closing interrupted runs failed: %s", _exc)
+    try:
+        from app.services.persist_service import cleanup_leftovers
+        cleanup_leftovers()
+    except Exception as _exc:                              # noqa: BLE001
+        import logging; logging.getLogger("sfs").error("Checking persisted data failed: %s", _exc)
     from app.core import memory_guard
     memory_guard.start()
     start_scheduler()
@@ -126,6 +131,7 @@ def create_app() -> FastAPI:
     app.include_router(plugins.router, prefix="/api/plugins", tags=["plugins"], dependencies=[Depends(guard("plugins"))])
     app.include_router(settings_api.router, prefix="/api/settings", tags=["settings"], dependencies=[Depends(guard("settings"))])
     app.include_router(explore.router, prefix="/api/explore", tags=["explore"], dependencies=[Depends(guard("explore"))])
+    app.include_router(persist.router, prefix="/api/persist", tags=["persist"], dependencies=[Depends(guard("persist"))])
     app.include_router(auth_api.router, prefix="/api/auth", tags=["auth"], dependencies=[Depends(guard("auth"))])
     app.include_router(ws.router,          prefix="/ws",              tags=["websocket"])
     @app.get(HEALTH_PATH, include_in_schema=False)

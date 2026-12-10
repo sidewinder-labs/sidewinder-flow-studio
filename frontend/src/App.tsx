@@ -11,6 +11,7 @@ import { sourceFromHash } from '@/components/explore/source'
 import { DesktopWelcome } from '@/components/desktop/DesktopWelcome'
 import { useFeatures } from '@/utils/engines'
 import { api, type DesktopInfo } from '@/utils/api'
+import { LeftBehindDialog } from '@/components/persist/LeftBehindDialog'
 
 // Graphic Walker is ~4 MB: load it only when Explore is opened.
 const ExploreView = lazy(() => import('@/components/explore/ExploreView'))
@@ -77,7 +78,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault()
-        useStore.getState().saveProject()
+        useStore.getState().saveProject({ ask: true })
       }
     }
     window.addEventListener('keydown', onKey)
@@ -88,6 +89,7 @@ export default function App() {
     <div className="flex flex-col h-screen w-screen overflow-hidden">
       <TopBar />
       <HelpPanel />
+      <LeftBehindDialog />
       {welcome && <DesktopWelcome info={welcome} onClose={() => setWelcome(null)} />}
       {view === 'explore' && (
         <Suspense fallback={<div className="flex-1 p-6 text-sm text-muted">Loading Explore…</div>}>
