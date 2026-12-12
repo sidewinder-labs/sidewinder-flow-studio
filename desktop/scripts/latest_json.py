@@ -4,7 +4,7 @@
 
 Set SFS_PLUGIN_API (e.g. "2.4") to add what the release runs, for staging
 plugin packs before the update (app/packs/stage.py):
-"sfs": {"plugin_api": "2.4", "python_abi": {"desktop-linux-x64": "cp313", …}},
+"sfs": {"plugin_api": "2.4", "python_abi": {"desktop-linux-x64": "cp314", …}},
 the Python ABI of each platform read from its bundled-distributions-*.json.
 
 <assets dir> holds the release assets of every platform, with each update

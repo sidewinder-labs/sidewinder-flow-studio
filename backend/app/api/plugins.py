@@ -95,7 +95,7 @@ async def install(body: InstallIn, request: Request):
 class StageIn(BaseModel):
     sfs_version: str
     plugin_api: str                               # "2.4"
-    python_abi: str | dict[str, str]              # "cp313", or by platform
+    python_abi: str | dict[str, str]              # "cp314", or by platform
 
 
 @router.post("/stage")

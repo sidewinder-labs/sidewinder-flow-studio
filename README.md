@@ -79,7 +79,7 @@ git clone https://github.com/sidewinder-labs/sidewinder-flow-studio.git
 cd sidewinder-flow-studio
 cp .env.docker .env
 # generate a key and put it in .env as SECRET_KEY (or: make gen-key)
-docker run --rm python:3.13-slim sh -c "pip -q install cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'"
+docker run --rm python:3.14-slim sh -c "pip -q install cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'"
 
 docker compose up --build -d
 # UI → http://localhost:8080

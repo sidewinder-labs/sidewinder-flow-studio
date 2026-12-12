@@ -332,7 +332,7 @@ def main(argv=None) -> int:
     g.add_argument("--key", type=Path, required=True); g.add_argument("--kid", required=True)
     r = sub.add_parser("gate", help="fail unless every official pack has a build for this release")
     r.add_argument("--sfs", required=True); r.add_argument("--platform", action="append", required=True)
-    r.add_argument("--abi", default="cp313"); r.add_argument("--catalog", type=Path,
+    r.add_argument("--abi", default="cp314"); r.add_argument("--catalog", type=Path,
                                                              help="a catalog.json file; default: fetch the live one")
     r.add_argument("--plugins", help="comma-separated ids; default: every plugins/sfs-plugin-connector-*")
     r.add_argument("--plugins-dir", type=Path, default=Path(__file__).resolve().parents[3] / "plugins")

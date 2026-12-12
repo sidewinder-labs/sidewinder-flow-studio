@@ -109,7 +109,7 @@ app.
 
 ## Build (Linux)
 
-Requirements: Rust, Node 22, WebKitGTK 4.1 development files, and a Python 3.13
+Requirements: Rust, Node 22, WebKitGTK 4.1 development files, and a Python 3.14
 environment (a clean one keeps the bundle small).
 
 ```bash

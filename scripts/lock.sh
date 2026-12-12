@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerate locks/requirements.lock: every package the Docker images, the
-# desktop app, CI and the official plugin packs install, pinned for Python 3.13
+# desktop app, CI and the official plugin packs install, pinned for Python 3.14
 # on Linux, Windows and macOS. The packs are resolved together with the app, so
 # no two packs ever pin a library at different versions (packs are built with
 # this lock as constraints; app/packs/store.py refuses clashes at install).
@@ -13,7 +13,7 @@
 # subset of extras gets the same pinned versions. Needs uv (pip install uv).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-uv pip compile --universal --python-version 3.13 --all-extras --quiet \
+uv pip compile --universal --python-version 3.14 --all-extras --quiet \
   --custom-compile-command "scripts/lock.sh" \
   backend/pyproject.toml \
   plugins/sfs-plugin-curvefit/pyproject.toml \

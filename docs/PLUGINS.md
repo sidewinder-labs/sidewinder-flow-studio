@@ -611,7 +611,7 @@ site/            the plugin package and its own dependencies, importable as-is
   `desktop-linux-x64`, `server-linux-x64`, `server-linux-arm64`,
   `desktop-macos-arm64`. The desktop app and the Docker image bundle different
   libraries, so each gets its own build.
-- `python_abi` is the app's exact Python, e.g. `cp313`.
+- `python_abi` is the app's exact Python, e.g. `cp314`.
 - `id` is the plugin's `sfs.plugins` entry point name. A pack with the id of a
   bundled plugin and a newer version replaces it; first runs stay offline with
   the bundled one.

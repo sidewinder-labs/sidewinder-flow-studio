@@ -1,6 +1,6 @@
 # ── Flow Studio Backend ───────────────────────────────────────────────────────
-# Python 3.13 slim — production-ready image
-FROM python:3.13-slim
+# Python 3.14 slim — production-ready image
+FROM python:3.14-slim
 
 # System deps needed by some SQLAlchemy drivers + matplotlib
 RUN apt-get update && apt-get install -y --no-install-recommends \

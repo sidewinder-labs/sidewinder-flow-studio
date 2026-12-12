@@ -100,7 +100,7 @@ jobs:
       # ── backend sidecar ──
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: pip
           cache-dependency-path: locks/requirements.lock
       # Versions from the lock, so a rebuild months later ships the same libraries
@@ -250,7 +250,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Release gate (every connector pack has a build for this release)
         working-directory: backend
         run: |

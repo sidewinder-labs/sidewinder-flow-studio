@@ -120,7 +120,7 @@ lists registered engines (with tier/source/availability) and loaded plugins;
 the frontend renders the engine picker from it. Unknown engine names in saved
 flows fall back to pandas with a warning.
 
-## Backend layout (FastAPI, Python 3.13)
+## Backend layout (FastAPI, Python 3.14)
 
 backend/app/: api/ (projects, connections [Fernet-encrypted passwords, PUT
 update, dialect-aware build_url], execute [records RunHistory], agent

@@ -31,7 +31,7 @@ Windows may show a SmartScreen warning while code signing is being set up: *More
 **Generate a SECRET_KEY** (it encrypts stored connection passwords and API keys):
 
 ```bash
-docker run --rm python:3.13-slim sh -c "pip -q install cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'"
+docker run --rm python:3.14-slim sh -c "pip -q install cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'"
 ```
 
 (`make gen-key` runs the same.) Copy the output, a ~44-character string ending in `=`. Keep it stable: if you change it later, previously saved connection passwords can no longer be decrypted.

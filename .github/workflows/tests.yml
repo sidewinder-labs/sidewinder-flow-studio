@@ -17,14 +17,20 @@ concurrency:
 
 jobs:
   backend:
-    # 3.13 is the minimum and what the Docker images and the desktop app ship;
-    # 3.14 proves the newest release works too
+    # 3.14 is the minimum and what the Docker images and the desktop app ship;
+    # 3.15 proves the newest release works too. ConnectorX (fastread) has no
+    # 3.15 wheels yet, so that job leaves it out: fast_read falls back to
+    # SQLAlchemy, as it does without the extra.
     name: Backend and plugins (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.13", "3.14"]
+        include:
+          - python: "3.14"
+            extras: dev,pushdown,fastread,deltalake
+          - python: "3.15"
+            extras: dev,pushdown,deltalake
     steps:
       - uses: actions/checkout@v7
 
@@ -39,16 +45,16 @@ jobs:
 
       # The versions the Docker images and the desktop app ship (locks/requirements.lock)
       - name: Install the backend and the bundled plugins
-        run: python -m pip install -c locks/requirements.lock "./backend[dev,pushdown,fastread,deltalake]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi ./plugins/sfs-plugin-connector-onelake
+        run: python -m pip install -c locks/requirements.lock "./backend[${{ matrix.extras }}]" ./plugins/sfs-plugin-curvefit ./plugins/sfs-plugin-tm1 ./plugins/sfs-plugin-powerbi ./plugins/sfs-plugin-connector-onelake
 
       # The lock checks need to run once, on the shipped version
       - name: Installed packages match the lock
-        if: matrix.python == '3.13'
+        if: matrix.python == '3.14'
         run: python scripts/check_lock.py
 
       # A dependency added to a pyproject.toml without re-locking fails here
       - name: The locks are up to date
-        if: matrix.python == '3.13'
+        if: matrix.python == '3.14'
         run: |
           pip install uv==0.13.7
           scripts/lock.sh
