@@ -37,14 +37,13 @@ COPY scripts/check_lock.py /opt/sfs-lock/check_lock.py
 COPY backend/ .
 RUN pip install --no-cache-dir -c /opt/sfs-lock/requirements.lock ".${SFS_EXTRAS:+[$SFS_EXTRAS]}"
 
-# Plugins from plugins/, by short name (sfs-plugin-<name>), comma-separated;
-# "connectors" means every connector pack (ClickHouse, Trino, Oracle, Druid,
-# Snowflake, BigQuery, Redshift, Databricks, Azure). Until 2.3 those drivers
-# were built in; they're in the default for 2.3 and 2.4 so a rebuilt server
-# keeps every connection working. For a core image, leave "connectors" out and
-# name only the packs you use (connector-clickhouse,…) here or in
-# SFS_INSTALL_PACKS. Override with --build-arg SFS_PLUGINS=… (empty: none).
-ARG SFS_PLUGINS=curvefit,tm1,powerbi,connectors
+# Plugins from plugins/, by short name (sfs-plugin-<name>), comma-separated.
+# Connector packs aren't built in by default since 2.5: a saved connection
+# installs its pack from the catalog on first start (kept in the data volume),
+# and SFS_INSTALL_PACKS names others. To build packs into the image (offline
+# servers), name them here (connector-clickhouse,…) or add "connectors" for
+# every one. Override with --build-arg SFS_PLUGINS=… (empty: none).
+ARG SFS_PLUGINS=curvefit,tm1,powerbi
 COPY plugins/ /opt/sfs-plugins/
 RUN for p in $(echo "$SFS_PLUGINS" | tr ',' ' '); do \
       if [ "$p" = connectors ]; then dirs=$(ls -d /opt/sfs-plugins/sfs-plugin-connector-*); \

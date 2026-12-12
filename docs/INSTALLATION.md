@@ -108,10 +108,10 @@ curl -H "Authorization: Bearer sfs_…" http://localhost:8080/api/projects/
 
 Connectors come from two build settings in `.env`:
 
-- **`SFS_PLUGINS`**: the plugins built into the image. Its default, `curvefit,tm1,powerbi,connectors`, includes every connector pack (`connectors` stands for all of them): ClickHouse, Trino, Oracle, Druid, Snowflake, BigQuery, Redshift, Databricks and Azure (OneLake, Data Lake). Until 2.3 these were part of SFS itself; they stay in the default for 2.3 and 2.4, so a rebuilt server keeps every connection working.
+- **`SFS_PLUGINS`**: the plugins built into the image. Its default, `curvefit,tm1,powerbi`, has no connector packs: since 2.5 a saved connection installs its pack from the catalog on the first start, into the data volume, where it survives image upgrades. To build packs in, for a server without internet, name them (`connector-clickhouse`, …) or add `connectors`, which stands for every one: ClickHouse, Trino, Oracle, Druid, Snowflake, BigQuery, Redshift, Databricks and Azure (OneLake, Data Lake).
 - **`SFS_EXTRAS`**: drivers for the built-in types and optional engines. Its default, `all-connectors,pushdown`, covers everything below.
 
-For a smaller image, name only the connector packs you use, or install them at start-up instead (`SFS_INSTALL_PACKS`, below):
+For example, an image with two connector packs built in and only the extras it needs:
 
 ```ini
 SFS_PLUGINS=curvefit,connector-clickhouse,connector-trino
