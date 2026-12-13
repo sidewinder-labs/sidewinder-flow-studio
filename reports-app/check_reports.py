@@ -46,12 +46,16 @@ class _Collect(logging.Handler):
 
 
 def _script(name: str, code: str | None) -> str:
+    # A name with no published report: a new live report's draft
     return (
         "import sys\n"
         f"sys.path.insert(0, {str(HERE)!r})\n"
-        "import render\n"
-        "meta = render.load_meta().set_index('name')\n"
-        f"render.render({name!r}, meta.loc[{name!r}], code={code!r}, raise_errors=True)\n"
+        "import pandas as pd, render\n"
+        "meta = render.load_meta()\n"
+        f"name = {name!r}\n"
+        "row = (meta.set_index('name').loc[name] if name in set(meta['name']) else\n"
+        "       pd.Series({'kind': 'live', 'row_count': 0, 'updated_at': 0.0, 'title': name}))\n"
+        f"render.render(name, row, code={code!r}, raise_errors=True)\n"
     )
 
 
@@ -96,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true", help="print the results as JSON")
     p.add_argument("--strict", action="store_true", help="deprecation warnings fail the check too")
     p.add_argument("--timeout", type=float, default=60, help="seconds per report (default 60)")
+    p.add_argument("--code", help="with one --report: check this file's code in place of the published code")
     a = p.parse_args(argv)
     if a.db:
         os.environ["REPORTS_DB"] = a.db
@@ -112,7 +117,12 @@ def main(argv: list[str] | None = None) -> int:
         render.DB_PATH = a.db
     import streamlit
 
-    results = check_all(a.report, a.timeout)
+    if a.code:
+        if not a.report or len(a.report) != 1:
+            p.error("--code needs exactly one --report")
+        results = [check_report(a.report[0], code=open(a.code, encoding="utf-8").read(), timeout=a.timeout)]
+    else:
+        results = check_all(a.report, a.timeout)
     if a.json:
         print(json.dumps({"streamlit": streamlit.__version__,
                           "results": [asdict(r) for r in results]}, indent=2))

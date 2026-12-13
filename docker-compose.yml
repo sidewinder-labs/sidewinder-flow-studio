@@ -18,7 +18,11 @@ services:
       FRAME_CACHE_DIR: "/data/frame_cache"
       REPORTS_DIR: "/data/reports_data"
       PERSIST_DB: "/data/reports_data/persist.duckdb"
-      REPORTS_URL: "http://localhost:${REPORTS_PORT:-8501}"
+      # The report viewer. Blank REPORTS_URL: links use the browser's own host
+      # on REPORTS_PORT; set it when the viewer is behind a reverse proxy.
+      REPORTS_URL: "${REPORTS_URL:-}"
+      REPORTS_PORT: "${REPORTS_PORT:-8501}"
+      REPORTS_INTERNAL_URL: "http://reports:8501"
       # SQLite by default; set METADATA_DB_URL in .env to use PostgreSQL,
       # e.g. postgresql+psycopg://user:pass@postgres:5432/flowstudio
       METADATA_DB_URL: "${METADATA_DB_URL:-sqlite+aiosqlite:////data/flow_studio.db}"
@@ -78,6 +82,9 @@ services:
     environment:
       REPORTS_DB: "/data/reports_data/reports.duckdb"
       SFS_API_URL: "http://backend:8000"   # checks the viewer is signed in to SFS
+      # "Open the flow in SFS" links: blank SFS_PUBLIC_URL = this page's host on SFS_PORT
+      SFS_PUBLIC_URL: "${SFS_PUBLIC_URL:-}"
+      SFS_PORT: "${FRONTEND_PORT:-8080}"
     volumes:
       - flow_data:/data:ro                 # read-only — backend is the single writer
     networks:

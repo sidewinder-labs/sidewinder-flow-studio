@@ -80,7 +80,11 @@ alert_on_failure, alert_email, weekdays_only, skip_dates) · processor (code +
 engine + optional persist config) · stop (mode hard|tap) · table_out ·
 chart_out (set `result` to an echarts dict / plotly fig / matplotlib; plugins may offer starting code as templates) ·
 router (conditional branching: branches[{label,expr}] + default_label; edge.sourceHandle is the branch label; untaken branches are blocked) · profile_out (auto per-column stats) · explore_out (no code; caches its input as an Explore view source) · report_out
-(Streamlit code; `st`, `df`, `pd` injected) · annotation (text only; never
+(Streamlit code, run in the report viewer, not the backend; `st`, `df`, `pd`, `duckdb` injected, and `sfs`:
+`sfs.read(connection, table=|sql=)`, `sfs.read(persisted=)`, `sfs.read(flow=, node=)`, `sfs.read(report=)` read SFS
+data through the API as the viewer's signed-in user, cached 5 min; report_name, and optional report_folder,
+report_description, report_tags for the viewer; a report's code published from the viewer replaces `code` and
+leaves `report_code_replaced`) · annotation (text only; never
 executes) · ai_start / ai_step / ai_end (design-time specs compiled to
 processors by "Build with AI"; skipped at run time until built).
 

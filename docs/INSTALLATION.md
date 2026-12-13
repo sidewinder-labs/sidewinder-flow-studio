@@ -71,6 +71,13 @@ docker compose --profile reports up --build -d
 # → UI on http://localhost:8080, reports on http://localhost:8501
 ```
 
+SFS links to the viewer (the **Reports** button, **Open report** on a Report
+node) at the address the browser used for SFS, on `REPORTS_PORT` (8501): a
+server reached as `http://box:8080` links to `http://box:8501`. Behind a
+reverse proxy, set `REPORTS_URL` to the address browsers open. The viewer
+links back to SFS the same way (`SFS_PUBLIC_URL`, else the same host on
+`FRONTEND_PORT`).
+
 Report code runs against the viewer's Streamlit version, which moves with SFS
 releases (shown at the bottom of the viewer's sidebar). After an update that
 moves Streamlit, check your reports:
@@ -81,7 +88,10 @@ docker compose --profile reports run --rm reports python check_reports.py
 
 It renders every report and lists the ones that fail or use something
 Streamlit has deprecated or removed (`--json` for a machine-readable list,
-`--strict` to fail on deprecations too).
+`--strict` to fail on deprecations too). Reports that read SFS data with
+`sfs.read` need a sign-in to do that headless: create an API token in
+**Meta → Settings → Sign-in** and pass it as `-e SFS_API_TOKEN=…`. The viewer's
+**Problems** page runs the same check from the browser.
 
 `make docker`, `make docker-down`, `make docker-logs` and `make docker-single` do the same.
 

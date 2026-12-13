@@ -564,7 +564,34 @@ st.bar_chart(df.groupby('dept_name')['amount'].mean())
 st.dataframe(df)
 ```
 
-The viewer runs in Docker: start it with `docker compose --profile reports up -d` (see INSTALLATION.md).
+The viewer runs in Docker: start it with `docker compose --profile reports up -d` (see INSTALLATION.md). The **Reports** button in the top bar opens it (it says how to start the viewer when it isn't running), and **Open report** on the node opens that report.
+
+**In the viewer**, the start page is a catalog: search by title, description, folder or tag, filter by folder and tag, sort by name, last update or size. The sidebar lists reports by folder. Each report has its own address (`…:8501/<report>`; links from before 2.6, `?report=<report>`, still work) and an **Open the flow in SFS** link to the flow and node that publish it. The viewer's Streamlit version is shown at the bottom of its sidebar.
+
+**Folder, description and tags** are set on the Report node (*Folder, description and tags in the viewer*) or in Meta → Reports. A blank folder on the node keeps the one set in Meta → Reports, else uses the project's name; `/` makes subfolders (`Finance/Monthly`). A value set on the node replaces the stored one at its next run.
+
+**Report names are shared by every project.** Two Report nodes with the same report name overwrite each other's report; a run whose report was last published by a different node says so on the node and in run history.
+
+**SFS data in report code.** Besides `df`, report code gets `sfs`, which reads any SFS source through SFS itself, as the person viewing the report: what they may see in SFS is what the report can read, and the viewer never holds a password.
+
+```python
+orders  = sfs.read(persisted="orders_clean")                        # durable: the usual choice
+targets = sfs.read("Sales PG", sql="SELECT region, target FROM targets")   # runs in the database
+recent  = sfs.read("Sales PG", table="public.orders", columns=["region", "amount"], limit=10_000)
+last    = sfs.read(flow="<flow id>", node="<node id>")               # a node's last output (a cache)
+other   = sfs.read(report="monthly_sales")                          # another report's data
+st.bar_chart(orders.merge(targets, on="region").set_index("region")[["amount", "target"]])
+```
+
+Reads are cached for 5 minutes (`fresh=True` reads again), stop at 1,000,000 rows (`REPORTS_READ_ROW_CAP`; the report says so when it cut) and 120 s (`REPORTS_READ_TIMEOUT_S`). A connection's SQL must be one read query, as in Explore. Reading needs the *query data* permission. Node outputs are a cache that clearing or a restart removes; persist the node for data a report relies on. `sfs.sources()` lists what you can read.
+
+**Live reports and drafts.** A report doesn't need a flow: a *live* report is just code reading with `sfs.read`, shown with ⚡. Changes made in the viewer, a new live report or new code for an existing one, wait as **drafts** (the viewer's *Drafts* section) until someone publishes them: the draft page shows what changed, a preview and **Publish** / **Discard**. Publishing new code for a report a Report node publishes changes that node's code too, so its next run keeps it; if the flow was open in the editor with the old code, saving or running it keeps the new code (an edit you make there still wins).
+
+**Problems** (in the viewer) renders every report on the viewer's Streamlit and lists the ones that fail or use something deprecated or removed, the same check as `check_reports.py`.
+
+**The viewer's assistant** (*Assistant* in the viewer's menu) works with the AI provider set in Meta → AI, through SFS: the key stays in SFS, and it reads only what the signed-in person may read. It needs a model that can call tools. In the community edition it has one mode, **Fix for this Streamlit**: it reads a report, renders it on the viewer's Streamlit, changes only what the errors and deprecation warnings require, renders the result again until it's clean, and saves a draft with a note of each change for you to publish. **Fix with the assistant** on the Problems page starts it on that report. Creating, editing and analysing reports with the assistant come with SFS Enterprise.
+
+**Meta → Reports** lists every published report: folder, rows, last published, and the nodes that publish it (click one to open it). It marks **orphaned** reports (nothing publishes them any more: the node was deleted or renamed, its report name changed, or its flow or project deleted), **clashes** (two nodes publish one name) and **stale** reports (not published for 90 days, `REPORTS_STALE_DAYS`). From there you can change a report's title, folder, description and tags, **delete** reports, and **compact** `reports.duckdb`: deleting frees space for new reports, but the file only shrinks when compacted. SFS never deletes a report on its own; when a save stops publishing one (the node deleted or renamed), it offers to delete it, unticked.
 
 ---
 
@@ -652,6 +679,7 @@ Every id (project, flows, nodes, edges) is new, so an import never collides with
 - **Delete a flow** with the × on its tab. The project is saved straight away.
 - Either way, the deleted flows' schedules stop and their cached node outputs are removed (running again recreates them). Run history is kept.
 - **Persisted tables** (local DuckDB) are kept unless you tick *Also delete persisted tables*. Only tables no other flow persists to are offered; tables persisted to a database connection are never touched.
+- **Reports** are kept unless you tick *Also delete reports*: people may still look at them in the report viewer. Only reports no other flow publishes are offered. Kept ones show as orphaned in Meta → Reports.
 - Deleting is refused while a flow that would be deleted is running.
 
 ---
