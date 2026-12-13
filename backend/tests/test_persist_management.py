@@ -197,7 +197,7 @@ def test_save_offers_to_drop_a_table_it_leaves_behind(client):
 
     # stock is still written by project B, so only sales is offered
     assert client.post(f"/api/projects/{pid}/left-behind", json={"flows": off}).json() == {
-        "tables": [{"table": "sales", "nodes": ["n1"]}]}
+        "tables": [{"table": "sales", "nodes": ["n1"]}], "reports": []}
 
     # Unticked: saved, the table stays and shows as orphaned
     assert client.put(f"/api/projects/{pid}", json={"flows": off}).status_code == 200

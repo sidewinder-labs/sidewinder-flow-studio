@@ -29,8 +29,16 @@ class Settings(BaseSettings):
     EXPLORE_ROW_CAP: int = 50_000
     EXPLORE_TIMEOUT_S: float = 30.0
 
-    # Base URL of the optional Streamlit report viewer (for "Open report" links)
-    REPORTS_URL: str = "http://localhost:8501"
+    # The optional Streamlit report viewer. REPORTS_URL is the address a
+    # *browser* opens; blank = the browser's own host on REPORTS_PORT (so a
+    # server reached as http://box:8080 links to http://box:8501). Set it
+    # behind a reverse proxy. REPORTS_INTERNAL_URL is how the backend reaches
+    # the viewer to see whether it is running (compose: http://reports:8501).
+    REPORTS_URL: str = ""
+    REPORTS_PORT: int = 8501
+    REPORTS_INTERNAL_URL: str = "http://localhost:8501"
+    # Meta → Reports marks a report stale when not published for this many days
+    REPORTS_STALE_DAYS: int = 90
 
     # Failure alerting (scheduler) — leave blank to disable a channel
     SLACK_WEBHOOK_URL: str = ""

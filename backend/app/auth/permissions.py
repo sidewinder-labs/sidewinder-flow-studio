@@ -62,6 +62,7 @@ AREAS: dict[str, tuple[str, str]] = {
     "settings":          ("settings.view", "settings.admin"),
     "explore":           ("data.view", "data.query"),
     "persist":           ("data.view", "flows.run"),
+    "reports":           ("data.view", "flows.run"),
     "desktop":           ("settings.view", "settings.admin"),
     "auth":              ("auth.manage", "auth.manage"),
 }

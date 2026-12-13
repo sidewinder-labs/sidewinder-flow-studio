@@ -22,6 +22,10 @@ class ProjectSave(BaseModel):
     drop_persisted: bool = False
     # Persisted tables this save stops writing (from /left-behind) to drop too
     drop_tables: list[str] = []
+    # When this save removes flows: also drop their reports
+    drop_flow_reports: bool = False
+    # Reports this save stops publishing (from /left-behind) to drop too
+    drop_reports: list[str] = []
 
 
 @router.get("/")
@@ -147,11 +151,13 @@ class LeftBehindIn(BaseModel):
 
 @router.post("/{pid}/left-behind")
 def left_behind(pid: str, body: LeftBehindIn):
-    """Persisted tables this save would stop writing and nothing else writes
-    (Persist turned off, the table name changed, the node renamed or deleted),
-    so the editor can offer to drop them. Nothing is changed."""
-    from app.services import persist_service
-    return {"tables": persist_service.left_behind(pid, body.flows)}
+    """Persisted tables and reports this save would stop writing and nothing
+    else writes (Persist turned off, a table or report name changed, the node
+    renamed or deleted), so the editor can offer to drop them. Nothing is
+    changed."""
+    from app.services import persist_service, report_service
+    return {"tables": persist_service.left_behind(pid, body.flows),
+            "reports": report_service.left_behind(pid, body.flows)}
 
 
 @router.put("/{pid}")
@@ -169,6 +175,12 @@ def save_project(pid: str, body: ProjectSave):
         from app.services import persist_service
         allowed = {t["table"] for t in persist_service.left_behind(pid, body.flows)}
         extra = [t for t in body.drop_tables if t in allowed and t not in tables]
+    from app.services import report_service
+    reports = report_service.droppable(pid, going, staying) if going and body.drop_flow_reports else []
+    extra_reports = []
+    if body.drop_reports:
+        allowed_r = {r["report"] for r in report_service.left_behind(pid, body.flows)}
+        extra_reports = [r for r in body.drop_reports if r in allowed_r and r not in reports]
 
     # A function renamed or removed in the flow drops its library provenance
     from app.services.function_library import prune
@@ -181,24 +193,28 @@ def save_project(pid: str, body: ProjectSave):
     if extra:
         from app.services import persist_service
         dropped = persist_service.drop(extra)
+    dropped_r = report_service.drop(extra_reports) if extra_reports else {}
     result = project_service.save_project(
-        pid, body.model_dump(exclude_none=True, exclude={"drop_persisted", "drop_tables"}))
+        pid, body.model_dump(exclude_none=True, exclude={"drop_persisted", "drop_tables",
+                                                         "drop_flow_reports", "drop_reports"}))
     if not result:
         raise HTTPException(404, "Project not found")
     if going:
-        deletion.remove_flows(pid, going, result.get("flows", []), tables)
+        deletion.remove_flows(pid, going, result.get("flows", []), tables, reports)
     sync_schedules(pid, result.get("flows", []))
     if dropped:
         result = {**result, "persist_dropped": dropped["dropped"], "persist_refused": dropped["refused"]}
+    if dropped_r:
+        result = {**result, "reports_dropped": dropped_r["dropped"], "reports_refused": dropped_r["refused"]}
     return result
 
 
 @router.delete("/{pid}")
-def delete_project(pid: str, drop_persisted: bool = False):
+def delete_project(pid: str, drop_persisted: bool = False, drop_reports: bool = False):
     """Move the project to the trash, unschedule its flows and delete its
-    cached frames; drop its persisted tables only when asked."""
+    cached frames; drop its persisted tables and reports only when asked."""
     try:
-        result = deletion.delete_project(pid, drop_persisted)
+        result = deletion.delete_project(pid, drop_persisted, drop_reports)
     except deletion.Busy as exc:
         raise HTTPException(409, str(exc))
     if result is None:

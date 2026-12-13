@@ -20,12 +20,9 @@ projects, can write one table.
 from __future__ import annotations
 
 import logging
-import os
-import shutil
-import time
 from pathlib import Path
 
-from app.core import report_store
+from app.core import duckdb_compact, report_store
 from app.core.config import settings
 
 log = logging.getLogger("sfs.persist")
@@ -118,19 +115,11 @@ def _path() -> Path:
 
 
 def _compact_path() -> Path:
-    p = _path()
-    return p.with_name(p.stem + ".compact" + p.suffix)          # persist.compact.duckdb
+    return duckdb_compact.compact_path(_path())                   # persist.compact.duckdb
 
 
 def _bak_path() -> Path:
-    p = _path()
-    return p.with_name(p.name + ".bak")                           # persist.duckdb.bak
-
-
-def _on_disk(p: Path) -> int:
-    """The file plus its write-ahead log, if any."""
-    wal = p.with_name(p.name + ".wal")
-    return sum(x.stat().st_size for x in (p, wal) if x.exists())
+    return duckdb_compact.bak_path(_path())                       # persist.duckdb.bak
 
 
 def _table_bytes(con, table: str) -> int:
@@ -176,7 +165,7 @@ def list_tables() -> dict:
             used, block = con.execute("SELECT used_blocks, block_size FROM pragma_database_size()").fetchone()
         finally:
             con.close()
-        out["file_bytes"] = _on_disk(path)
+        out["file_bytes"] = duckdb_compact.on_disk(path)
     out["used_bytes"] = int(used) * int(block)
     out["reclaimable_bytes"] = max(0, out["file_bytes"] - out["used_bytes"])
     return out
@@ -209,98 +198,20 @@ def drop(tables: list[str]) -> dict:
     return {"dropped": dropped, "refused": refused}
 
 
-def _replace(src: Path, dst: Path, tries: int = 20) -> None:
-    """os.replace, retried: on Windows a reader (Explore) holding the file
-    briefly blocks it."""
-    for i in range(tries):
-        try:
-            os.replace(src, dst)
-            return
-        except PermissionError:
-            if i == tries - 1:
-                raise
-            time.sleep(0.25)
-
-
-def _counts(con, db: str) -> dict[str, int]:
-    names = [r[0] for r in con.execute(
-        "SELECT table_name FROM duckdb_tables() WHERE database_name = ?", [db]).fetchall()]
-    return {t: con.execute(f'SELECT count(*) FROM {db}."{t}"').fetchone()[0] for t in names}
-
-
 def compact(*, _between_copy_and_swap=None) -> dict:
     """Copy persist.duckdb into a fresh file and swap it in, which gives back
-    the space of dropped tables. Refused while a flow runs; a run that comes to
-    persist meanwhile waits for it. The original stays intact until the copy
-    is verified (same tables, same row counts); a stop at any point leaves a
-    usable file (cleanup_leftovers() finishes or undoes a half-done swap)."""
-    import duckdb
+    the space of dropped tables (app.core.duckdb_compact). Refused while a flow
+    runs; a run that comes to persist meanwhile waits for it."""
     from app.engine.active_runs import any_running
-    path, new, bak = _path(), _compact_path(), _bak_path()
     if any_running():
         raise Busy("A flow is running. Compact when no flow is running.")
     with report_store.PERSIST_LOCK:
         if any_running():                         # started while we waited for the lock
             raise Busy("A flow is running. Compact when no flow is running.")
-        if not path.exists():
-            return {"before_bytes": 0, "after_bytes": 0}
-        before = _on_disk(path)
-        con = duckdb.connect(str(path), read_only=True)
-        try:
-            used, block = con.execute("SELECT used_blocks, block_size FROM pragma_database_size()").fetchone()
-        finally:
-            con.close()
-        need, free = int(used) * int(block), shutil.disk_usage(path.parent).free
-        if free < need * 1.1 + 16 * 2**20:
-            raise OSError(f"Not enough free disk space to compact: it needs about {need / 2**20:.0f} MB "
-                          f"next to the data folder and {free / 2**20:.0f} MB is free.")
-        for leftover in (new, new.with_name(new.name + ".wal")):
-            leftover.unlink(missing_ok=True)
-        con = duckdb.connect()
-        try:
-            con.execute("ATTACH ? AS old (READ_ONLY)", [str(path)])
-            con.execute("ATTACH ? AS new", [str(new)])
-            con.execute("COPY FROM DATABASE old TO new")
-            if _counts(con, "old") != _counts(con, "new"):
-                raise RuntimeError("The compacted copy doesn't match the original; nothing was changed.")
-            con.execute("DETACH new")
-            con.execute("DETACH old")
-        except BaseException:
-            con.close()
-            new.unlink(missing_ok=True)
-            raise
-        con.close()
-        if _between_copy_and_swap:                # tests: a stop here must leave the original usable
-            _between_copy_and_swap()
-        _replace(path, bak)
-        try:
-            _replace(new, path)
-        except BaseException:
-            _replace(bak, path)                   # put the original back
-            raise
-        bak.unlink(missing_ok=True)
-        after = _on_disk(path)
-    log.info("Compacted persisted data: %d → %d bytes", before, after)
-    return {"before_bytes": before, "after_bytes": after}
+        return duckdb_compact.compact_file(_path(), what="persisted data",
+                                           _between_copy_and_swap=_between_copy_and_swap)
 
 
 def cleanup_leftovers() -> None:
-    """At startup: finish or undo a compaction that stopped halfway. If the
-    swap left no persist.duckdb, the original (.bak) goes back; the leftover
-    files are deleted only once persist.duckdb opens."""
-    import duckdb
-    path, new, bak = _path(), _compact_path(), _bak_path()
-    if not path.exists() and bak.exists():
-        os.replace(bak, path)
-        log.warning("Restored persisted data after an interrupted compaction")
-    if not path.exists():
-        return
-    try:
-        duckdb.connect(str(path), read_only=True).close()
-    except Exception as exc:                      # keep everything for a person to look at
-        log.error("persist.duckdb doesn't open (%s); leaving compaction leftovers in place", exc)
-        return
-    for leftover in (new, new.with_name(new.name + ".wal"), bak):
-        if leftover.exists():
-            leftover.unlink()
-            log.info("Removed %s left by an interrupted compaction", leftover.name)
+    """At startup: finish or undo a compaction that stopped halfway."""
+    duckdb_compact.cleanup_leftovers(_path(), "persisted data")

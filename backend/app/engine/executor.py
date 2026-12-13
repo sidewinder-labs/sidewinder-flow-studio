@@ -1869,13 +1869,19 @@ async def _execute_flow(
                 rows_out = len(df_out)
                 store_frame(project_id, node_id, df_out)
 
+                from app.services import report_service
                 kind = "dashboard"
                 report_name = data.get("report_name") or label
                 code = data.get("code", "")
 
-                tbl = report_store.publish_report(
-                    report_name, pa.Table.from_pandas(df_out), kind, code
+                published = await asyncio.to_thread(
+                    report_store.publish_report,
+                    report_name, pa.Table.from_pandas(df_out), kind, code,
+                    {"project_id": project_id, "flow_id": flow_id, "node_id": node_id},
+                    report_service.node_meta(data, project_id, report_name),
                 )
+                tbl = published["table"]
+                warning = report_service.clash_message(tbl, published["clash"])
 
                 from app.core.config import settings as _s
                 duration_ms = round((time.perf_counter() - t0) * 1000)
@@ -1883,13 +1889,14 @@ async def _execute_flow(
                     "type": "report_ready",
                     "node_id": node_id, "label": label,
                     "report": tbl, "kind": kind, "rows": rows_out,
-                    "url": f"{_s.REPORTS_URL}/?report={tbl}",
-                    "duration_ms": duration_ms,
+                    # None when REPORTS_URL is blank: the browser works it out
+                    "url": f"{_s.REPORTS_URL.rstrip('/')}/?report={tbl}" if _s.REPORTS_URL else None,
+                    "duration_ms": duration_ms, "warning": warning,
                 })
                 results.append({
                     "node_id": node_id, "node_type": node_type,
                     "status": "ok", "rows_in": rows_in, "rows_out": rows_out,
-                    "duration_ms": duration_ms,
+                    "duration_ms": duration_ms, "detail": warning,
                 })
                 return
 
