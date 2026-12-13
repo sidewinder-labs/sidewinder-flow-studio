@@ -22,6 +22,10 @@ plugins/**/build
 frontend/node_modules
 frontend/dist
 
+# Desktop: Rust build output and the frozen sidecar run to many GB, and no
+# image uses them; without this every build sent them as context
+desktop/
+
 # Root
 .env
 .git
