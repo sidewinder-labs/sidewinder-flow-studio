@@ -65,6 +65,16 @@ jobs:
         working-directory: backend
         run: python -m pytest -q
 
+      # The report viewer is its own image with its own lock: test it in its own
+      # venv. check_reports.py renders sample reports, so a Streamlit bump that
+      # breaks report code fails here.
+      - name: Report viewer tests
+        if: matrix.python == '3.14'
+        run: |
+          python -m venv /tmp/viewer
+          /tmp/viewer/bin/pip install -q -c reports-app/requirements.lock -r reports-app/requirements.txt pytest
+          (cd reports-app && /tmp/viewer/bin/python -m pytest -q tests)
+
       - name: Plugin tests (curve fitting, TM1, Power BI)
         run: |
           for p in curvefit tm1 powerbi; do (cd plugins/sfs-plugin-$p && python -m pytest -q) || exit 1; done

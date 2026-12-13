@@ -25,8 +25,8 @@ uv pip compile --universal --python-version 3.14 --all-extras --quiet \
   -o locks/requirements.lock "$@"
 echo "locks/requirements.lock: $(grep -cE '^[a-z0-9]' locks/requirements.lock) packages"
 
-# The report viewer is its own image (Python 3.12, its own Streamlit pin).
-uv pip compile --universal --python-version 3.12 --quiet \
+# The report viewer is its own image (its own Streamlit; same Python as the app).
+uv pip compile --universal --python-version 3.14 --quiet \
   --custom-compile-command "scripts/lock.sh" \
   reports-app/requirements.txt -o reports-app/requirements.lock "$@"
 echo "reports-app/requirements.lock: $(grep -cE '^[a-z0-9]' reports-app/requirements.lock) packages"

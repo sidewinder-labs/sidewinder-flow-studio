@@ -41,6 +41,9 @@ jobs:
           python scripts/check_lock.py
           (cd backend && python -m pytest -q)
           for p in curvefit tm1 powerbi; do (cd plugins/sfs-plugin-$p && python -m pytest -q) || exit 1; done
+          python -m venv /tmp/viewer
+          /tmp/viewer/bin/pip install -q -c reports-app/requirements.lock -r reports-app/requirements.txt pytest
+          (cd reports-app && /tmp/viewer/bin/python -m pytest -q tests)
       - name: Docker image builds on the new versions
         if: steps.changed.outputs.any == 'yes'
         run: docker build -f backend/Dockerfile -t sfs-backend-lockcheck .
@@ -58,5 +61,7 @@ jobs:
             passed and the Docker image built on these versions before this PR was opened.
 
             Before merging: build the desktop app (Actions → Desktop → Run workflow) and
-            look over the diff for major versions.
+            look over the diff for major versions. If Streamlit moved, run
+            `python check_reports.py` in the viewer on your own reports after merging:
+            report code runs against the new version.
           labels: dependencies

@@ -71,6 +71,18 @@ docker compose --profile reports up --build -d
 # → UI on http://localhost:8080, reports on http://localhost:8501
 ```
 
+Report code runs against the viewer's Streamlit version, which moves with SFS
+releases (shown at the bottom of the viewer's sidebar). After an update that
+moves Streamlit, check your reports:
+
+```bash
+docker compose --profile reports run --rm reports python check_reports.py
+```
+
+It renders every report and lists the ones that fail or use something
+Streamlit has deprecated or removed (`--json` for a machine-readable list,
+`--strict` to fail on deprecations too).
+
 `make docker`, `make docker-down`, `make docker-logs` and `make docker-single` do the same.
 
 ### Data

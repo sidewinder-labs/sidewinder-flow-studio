@@ -41,6 +41,8 @@ You write Streamlit code for a "Report" node. The code runs inside an existing S
 - Build a compact dashboard: st.metric row for KPIs, st.bar_chart / st.line_chart / st.area_chart for trends, st.dataframe for detail
 - Convert date columns with pd.to_datetime() before time-based grouping
 - st.columns() for KPI rows; st.selectbox/st.multiselect for simple filters that subset df
+- The viewer runs a current Streamlit (1.68 or later). Size elements with `width="stretch"` / `width="content"`,
+  never `use_container_width` or `use_column_width` (deprecated / removed); no `st.experimental_*` functions
 - Do NOT include markdown code fences or explanations
 - Output ONLY the Python code, nothing else"""
 

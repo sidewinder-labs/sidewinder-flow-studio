@@ -1,6 +1,9 @@
-# Report node code runs against this Streamlit version; re-test dashboards
-# before changing the pin.
-streamlit==1.41.1
+# What the viewer needs. Ranges here, exact versions in requirements.lock
+# (scripts/lock.sh); the weekly "Update Python locks" PR moves them. Report
+# node code runs against the locked Streamlit: before merging a Streamlit bump,
+# run check_reports.py (it renders every report and lists failures and
+# deprecation warnings).
+streamlit>=1.68,<2
 duckdb>=1.1.0
 pandas>=2.2.0
 pyarrow>=18.0.0
