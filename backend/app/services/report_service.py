@@ -181,13 +181,71 @@ def list_reports() -> dict:
             "rows": r["row_count"], "updated_at": r["updated_at"], "created_at": r["created_at"],
             "written_by": ({"project_id": r["project_id"], "flow_id": r["flow_id"], "node_id": r["node_id"]}
                            if r["node_id"] else None),
-            "writers": w, "orphaned": not w,
+            "writers": w, "orphaned": not w and r["kind"] != "live",
             "clash": len({(x["flow_id"], x["node_id"]) for x in w}) > 1,
             "legacy": r["kind"] == "explore",
             "stale": bool(r["updated_at"]) and r["updated_at"] < stale_before,
         })
     out["reclaimable_bytes"] = max(0, out["file_bytes"] - out["used_bytes"])
     return out
+
+
+# ── Drafts: changes made in the viewer ───────────────────────────────────────
+
+VIEWER_MARK = "report_code_replaced"      # on a Report node: the code a viewer publish replaced
+
+
+def publish_draft(name: str) -> dict | None:
+    """Publish a draft. For a report Report nodes publish, their code changes
+    too, or the next run would put the old code back; each node remembers the
+    code it replaced (keep_viewer_code)."""
+    from app.services import project_service
+    d = report_store.apply_draft(name)
+    if d is None:
+        return None
+    updated = []
+    for w in writers().get(d["name"], []):
+        project = project_service.get_project(w["project_id"])
+        if not project:
+            continue
+        for f in project.get("flows", []):
+            for n in f.get("nodes", []):
+                if f["id"] == w["flow_id"] and n["id"] == w["node_id"]:
+                    data = n.setdefault("data", {})
+                    if data.get("code", "") != d["code"]:
+                        data[VIEWER_MARK] = data.get("code", "")
+                        data["code"] = d["code"]
+                        updated.append(w)
+        project_service.save_project(w["project_id"], {"flows": project["flows"]})
+    log.info("Published draft of report %s (%d Report node(s) updated)", d["name"], len(updated))
+    return {"report": d["name"], "created": d["created"], "nodes_updated": updated}
+
+
+def keep_viewer_code(project_id: str, flows: list[dict]) -> list[dict]:
+    """A flow open in the editor while its report's code was published from
+    the viewer still holds the old code; saving or running it would put that
+    back. Where an incoming Report node still has exactly the replaced code,
+    keep the published one. Any other edit in the editor wins."""
+    from app.services import project_service
+    stored = {(f["id"], n["id"]): n.get("data") or {}
+              for f in (project_service.get_project(project_id) or {}).get("flows", [])
+              for n in f.get("nodes", []) if n.get("type") == "report_out"}
+    for f in flows:
+        for n in f.get("nodes", []):
+            if n.get("type") != "report_out":
+                continue
+            s = stored.get((f.get("id"), n.get("id")))
+            data = n.setdefault("data", {})
+            if not s or VIEWER_MARK not in s:
+                data.pop(VIEWER_MARK, None)
+                continue
+            if data.get("code", "") == s[VIEWER_MARK]:
+                data["code"], data[VIEWER_MARK] = s.get("code", ""), s[VIEWER_MARK]
+            elif data.get("code", "") != s.get("code", ""):
+                data.pop(VIEWER_MARK, None)                   # edited in the editor since
+            else:
+                data[VIEWER_MARK] = s[VIEWER_MARK]
+    return flows
 
 
 def update_meta(name: str, fields: dict) -> bool:
@@ -230,3 +288,25 @@ def compact(*, _between_copy_and_swap=None) -> dict:
 def cleanup_leftovers() -> None:
     """At startup: finish or undo a compaction that stopped halfway."""
     duckdb_compact.cleanup_leftovers(report_store.reports_db_path(), "reports")
+
+
+# ── The viewer ───────────────────────────────────────────────────────────────
+
+_viewer_seen: tuple[float, bool] = (0.0, False)
+
+
+async def viewer_status() -> dict:
+    """The viewer's browser address (or None: the browser's own host on the
+    port), and whether it answers its health check (cached 30 s)."""
+    global _viewer_seen
+    checked, up = _viewer_seen
+    if time.monotonic() - checked > 30:
+        import httpx
+        try:
+            async with httpx.AsyncClient(timeout=2) as c:
+                r = await c.get(settings.REPORTS_INTERNAL_URL.rstrip("/") + "/_stcore/health")
+            up = r.status_code == 200
+        except Exception:                                     # noqa: BLE001 — not running
+            up = False
+        _viewer_seen = (time.monotonic(), up)
+    return {"url": settings.REPORTS_URL.rstrip("/") or None, "port": settings.REPORTS_PORT, "reachable": up}

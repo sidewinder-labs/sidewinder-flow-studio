@@ -270,3 +270,67 @@ async def build_flow(body: BuildFlowRequest, db: AsyncSession = Depends(get_db))
             errors.append({"node_id": nid, "error": result.get("error", "generation failed")})
 
     return {"nodes": built, "errors": errors}
+
+
+# ── The report viewer's assistant (app.services.report_assistant) ────────────
+# The viewer runs the loop; SFS calls the model (keys stay here) and runs the
+# tools, each under its own permission.
+
+from fastapi import Request  # noqa: E402
+
+
+@router.get("/assistant")
+async def assistant_info(db: AsyncSession = Depends(get_db)):
+    """The assistant's modes and tools, and whether an AI provider is set up."""
+    from app.services import report_assistant as ra
+    provider = await provider_svc.get_active_provider(db)
+    return {"modes": ra.modes_for(), "tools": [t.spec() for t in ra.TOOLS.values()],
+            "provider": provider.name if provider else None}
+
+
+class AssistantChatIn(BaseModel):
+    mode: str
+    messages: list[dict]
+    streamlit: str = ""
+
+
+@router.post("/assistant/chat")
+async def assistant_chat(body: AssistantChatIn, db: AsyncSession = Depends(get_db)):
+    """One step of the conversation: the model's text and the tools it calls."""
+    from app.services import report_assistant as ra
+    if body.mode not in ra.MODES:
+        raise HTTPException(404, f"No assistant mode '{body.mode}'")
+    provider = await provider_svc.get_active_provider(db)
+    if not provider:
+        raise HTTPException(409, "No AI provider is set up. Add one in SFS: Meta → AI.")
+    mode = ra.MODES[body.mode]
+    tools = [{"name": t.name, "description": t.description, "parameters": t.parameters}
+             for t in (ra.TOOLS[n] for n in mode.tools)]
+    try:
+        return await provider_svc.chat(provider, ra.system_prompt(body.mode, body.streamlit), body.messages, tools)
+    except provider_svc.ToolsUnsupported as exc:
+        raise HTTPException(422, f"{exc}. The assistant needs a model that can call tools.")
+    except Exception as exc:
+        import httpx
+        if isinstance(exc, httpx.HTTPStatusError):
+            raise HTTPException(502, f"{provider.name}: HTTP {exc.response.status_code}: {exc.response.text[:200]}")
+        raise HTTPException(502, provider_svc.explain_error(provider, exc))
+
+
+class ToolCallIn(BaseModel):
+    arguments: dict = {}
+
+
+@router.post("/assistant/tools/{name}")
+async def assistant_tool(name: str, body: ToolCallIn, request: Request):
+    """Run one tool for the assistant, if the caller may do what it does."""
+    from app.auth.guard import principal_of
+    from app.auth.providers import get_provider
+    from app.services import report_assistant as ra
+    tool = ra.TOOLS.get(name)
+    if tool is None or tool.handler is None:
+        raise HTTPException(404, f"No SFS tool '{name}'")
+    principal = principal_of(request)
+    if principal is not None and not get_provider().authorize(principal, tool.permission):
+        return {"error": f"Your SFS account may not do this ({tool.permission})."}
+    return await ra.run_tool(name, body.arguments)

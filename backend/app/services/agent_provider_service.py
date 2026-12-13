@@ -182,6 +182,129 @@ async def complete(provider: AgentProvider, system: str, user_message: str) -> s
         return await _call_openai_compatible(provider, system, user_message)
 
 
+# ── Tool calling (multi-step assistants) ─────────────────────────────────────
+#
+# One conversation format for both kinds of provider:
+#   {"role": "user", "content": str}
+#   {"role": "assistant", "content": str, "tool_calls": [{"id", "name", "arguments": dict}]}
+#   {"role": "tool", "tool_call_id": str, "content": str, "is_error": bool}
+# Tools: [{"name", "description", "parameters": JSON Schema}]. chat() returns
+# {"text": str, "tool_calls": [...], "stop": "tool_calls" | "end" | "length"}.
+
+
+class ToolsUnsupported(Exception):
+    """The provider or model can't call tools (many small local models)."""
+
+
+def _anthropic_messages(messages: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for m in messages:
+        if m["role"] == "tool":
+            block = {"type": "tool_result", "tool_use_id": m["tool_call_id"], "content": m["content"]}
+            if m.get("is_error"):
+                block["is_error"] = True
+            # Every result of one turn goes back in a single user message
+            if out and out[-1]["role"] == "user" and isinstance(out[-1]["content"], list) \
+                    and all(b.get("type") == "tool_result" for b in out[-1]["content"]):
+                out[-1]["content"].append(block)
+            else:
+                out.append({"role": "user", "content": [block]})
+        elif m["role"] == "assistant":
+            blocks = [{"type": "text", "text": m["content"]}] if m.get("content") else []
+            blocks += [{"type": "tool_use", "id": c["id"], "name": c["name"], "input": c["arguments"]}
+                       for c in m.get("tool_calls") or []]
+            out.append({"role": "assistant", "content": blocks or [{"type": "text", "text": ""}]})
+        else:
+            out.append({"role": "user", "content": m["content"]})
+    return out
+
+
+async def _chat_anthropic(provider: AgentProvider, system: str, messages: list[dict], tools: list[dict]) -> dict:
+    api_key = decrypt(provider.api_key_enc) if provider.api_key_enc else None
+    if not api_key:
+        raise ValueError("Anthropic provider requires an API key.")
+    url = (provider.base_url or "https://api.anthropic.com").rstrip("/") + "/v1/messages"
+    payload = {
+        "model": provider.model, "max_tokens": 16000, "system": system,
+        "messages": _anthropic_messages(messages),
+        "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
+                  for t in tools],
+    }
+    headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    async with httpx.AsyncClient(timeout=600) as client:
+        resp = await client.post(url, json=payload, headers=headers)
+        resp.raise_for_status()
+        data = resp.json()
+    blocks = data.get("content", [])
+    calls = [{"id": b["id"], "name": b["name"], "arguments": b.get("input") or {}}
+             for b in blocks if b.get("type") == "tool_use"]
+    text = "\n".join(b["text"] for b in blocks if b.get("type") == "text")
+    stop = data.get("stop_reason")
+    return {"text": text, "tool_calls": calls,
+            "stop": "tool_calls" if calls else "length" if stop == "max_tokens" else "end"}
+
+
+def _openai_messages(system: str, messages: list[dict]) -> list[dict]:
+    import json
+    out = [{"role": "system", "content": system}]
+    for m in messages:
+        if m["role"] == "tool":
+            out.append({"role": "tool", "tool_call_id": m["tool_call_id"], "content": m["content"]})
+        elif m["role"] == "assistant":
+            msg = {"role": "assistant", "content": m.get("content") or ""}
+            if m.get("tool_calls"):
+                msg["tool_calls"] = [{"id": c["id"], "type": "function",
+                                      "function": {"name": c["name"], "arguments": json.dumps(c["arguments"])}}
+                                     for c in m["tool_calls"]]
+            out.append(msg)
+        else:
+            out.append({"role": "user", "content": m["content"]})
+    return out
+
+
+async def _chat_openai_compatible(provider: AgentProvider, system: str, messages: list[dict],
+                                  tools: list[dict]) -> dict:
+    import json
+    import uuid
+    base = (provider.base_url or "http://localhost:11434").rstrip("/")
+    url = base + ("/chat/completions" if base.endswith("/v1") else "/v1/chat/completions")
+    payload = {
+        "model": provider.model, "temperature": 0.2, "stream": False,
+        "messages": _openai_messages(system, messages),
+        "tools": [{"type": "function", "function": t} for t in tools],
+    }
+    headers = {"content-type": "application/json"}
+    if provider.api_key_enc:
+        headers["authorization"] = f"Bearer {decrypt(provider.api_key_enc)}"
+    async with httpx.AsyncClient(timeout=600) as client:
+        resp = await client.post(url, json=payload, headers=headers)
+        if resp.status_code == 400 and "tool" in resp.text.lower():
+            raise ToolsUnsupported(f"{provider.model} can't call tools: {resp.text[:200]}")
+        resp.raise_for_status()
+        data = resp.json()
+    choice = data["choices"][0]
+    msg = choice.get("message") or {}
+    calls = []
+    for c in msg.get("tool_calls") or []:
+        fn = c.get("function") or {}
+        args = fn.get("arguments") or {}
+        if isinstance(args, str):            # OpenAI sends a JSON string; Ollama may send an object
+            try:
+                args = json.loads(args) if args.strip() else {}
+            except ValueError:
+                args = {"_unparsed": args}
+        calls.append({"id": c.get("id") or uuid.uuid4().hex, "name": fn.get("name", ""), "arguments": args})
+    return {"text": msg.get("content") or "", "tool_calls": calls,
+            "stop": "tool_calls" if calls else "length" if choice.get("finish_reason") == "length" else "end"}
+
+
+async def chat(provider: AgentProvider, system: str, messages: list[dict], tools: list[dict]) -> dict:
+    """One step of a tool-calling conversation (see the format above)."""
+    if provider.provider_type == "anthropic":
+        return await _chat_anthropic(provider, system, messages, tools)
+    return await _chat_openai_compatible(provider, system, messages, tools)
+
+
 def explain_error(provider: AgentProvider, exc: Exception) -> str:
     """Turn a failed provider call into something actionable. The common case is
     a local Ollama that the backend container can't reach."""

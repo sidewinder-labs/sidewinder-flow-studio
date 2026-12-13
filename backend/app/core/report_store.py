@@ -183,10 +183,118 @@ def drop_report(name: str) -> None:
         con = _connect_rw(_reports_db())
         try:
             con.execute(f'DROP TABLE IF EXISTS "{tbl}"')
-            if con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = ?", [REPORTS_META]).fetchall():
-                con.execute(f"DELETE FROM {REPORTS_META} WHERE name = ?", [tbl])
+            for meta in (REPORTS_META, DRAFTS):
+                if con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = ?", [meta]).fetchall():
+                    con.execute(f"DELETE FROM {meta} WHERE name = ?", [tbl])
         finally:
             con.close()
+
+
+# ── Drafts ────────────────────────────────────────────────────────────────────
+#
+# A change made in the report viewer (by a person or the assistant) waits as a
+# draft until someone publishes it: a new code for an existing report, or a
+# new live report (code + SFS sources read with sfs.read, no flow). The viewer
+# previews drafts; publishing replaces the report's code.
+
+DRAFTS = "_report_drafts"
+
+
+def _ensure_drafts(con) -> None:
+    con.execute(f"""CREATE TABLE IF NOT EXISTS {DRAFTS} (
+        name VARCHAR PRIMARY KEY, kind VARCHAR, title VARCHAR, code VARCHAR, folder VARCHAR,
+        description VARCHAR, tags VARCHAR[], note VARCHAR, author VARCHAR, created_at DOUBLE,
+        base_code VARCHAR)""")
+
+
+def _rows_as_dicts(cur) -> list[dict]:
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def write_draft(name: str, code: str, *, title: str | None = None, folder: str | None = None,
+                description: str | None = None, tags: list[str] | None = None, note: str | None = None,
+                author: str | None = None) -> dict:
+    """Create or replace the draft of a report. A name with no report makes a
+    new live report when published."""
+    tbl = sanitize_table(name)
+    with REPORTS_LOCK:
+        con = _connect_rw(_reports_db())
+        try:
+            ensure_reports_table(con)
+            _ensure_drafts(con)
+            cur = next(iter(con.execute(f"SELECT kind, code, title, folder, description, tags FROM {REPORTS_META} "
+                                        "WHERE name = ?", [tbl]).fetchall()), None)
+            kind = cur[0] if cur else "live"
+            con.execute(f"INSERT OR REPLACE INTO {DRAFTS} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+                tbl, kind, title or (cur[2] if cur else None) or name, code,
+                folder if folder is not None else (cur[3] if cur else None),
+                description if description is not None else (cur[4] if cur else None),
+                tags if tags is not None else (cur[5] if cur else None),
+                note, author, time.time(), cur[1] if cur else None])
+        finally:
+            con.close()
+    return get_draft(tbl)
+
+
+def list_drafts() -> list[dict]:
+    import duckdb
+    with REPORTS_LOCK:
+        if not reports_db_path().exists():
+            return []
+        con = duckdb.connect(_reports_db(), read_only=True)
+        try:
+            if not con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = ?", [DRAFTS]).fetchall():
+                return []
+            return _rows_as_dicts(con.execute(f"SELECT * FROM {DRAFTS} ORDER BY created_at DESC"))
+        finally:
+            con.close()
+
+
+def get_draft(name: str) -> dict | None:
+    tbl = sanitize_table(name)
+    return next((d for d in list_drafts() if d["name"] == tbl), None)
+
+
+def discard_draft(name: str) -> bool:
+    tbl = sanitize_table(name)
+    with REPORTS_LOCK:
+        if get_draft(tbl) is None:
+            return False
+        con = _connect_rw(_reports_db())
+        try:
+            con.execute(f"DELETE FROM {DRAFTS} WHERE name = ?", [tbl])
+        finally:
+            con.close()
+    return True
+
+
+def apply_draft(name: str) -> dict | None:
+    """Publish a draft into _reports and remove it. Returns the draft as it
+    was (with "created": True for a new live report), or None."""
+    tbl = sanitize_table(name)
+    with REPORTS_LOCK:
+        d = get_draft(tbl)
+        if d is None:
+            return None
+        con = _connect_rw(_reports_db())
+        try:
+            ensure_reports_table(con)
+            exists = bool(con.execute(f"SELECT 1 FROM {REPORTS_META} WHERE name = ?", [tbl]).fetchall())
+            if exists:
+                con.execute(f"""UPDATE {REPORTS_META} SET code = ?, title = ?, folder = ?, description = ?,
+                                tags = ? WHERE name = ?""",
+                            [d["code"], d["title"], d["folder"], d["description"], d["tags"], tbl])
+            else:
+                now = time.time()
+                con.execute(f"""INSERT INTO {REPORTS_META} (name, kind, code, row_count, updated_at, title,
+                                folder, description, tags, created_at, status)
+                                VALUES (?, 'live', ?, 0, ?, ?, ?, ?, ?, ?, 'published')""",
+                            [tbl, d["code"], now, d["title"], d["folder"], d["description"], d["tags"], now])
+            con.execute(f"DELETE FROM {DRAFTS} WHERE name = ?", [tbl])
+        finally:
+            con.close()
+    return {**d, "created": not exists}
 
 
 def has_report(name: str) -> bool:

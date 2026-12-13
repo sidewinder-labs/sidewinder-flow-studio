@@ -229,3 +229,49 @@ def test_deleting_without_asking_keeps_reports(client):
     _publish("one")
     client.delete(f"/api/projects/{pid}")
     assert _listed(client)["one"]["orphaned"]
+
+
+# ── Drafts from the viewer ───────────────────────────────────────────────────
+
+def test_a_draft_changes_nothing_until_published(client, monkeypatch):
+    pid = _project(client, "P", [_flow("f1", [_report("r1", "Sales", code="st.write(df)")])])
+    _run(monkeypatch, pid, client.get(f"/api/projects/{pid}").json()["flows"][0])
+    d = client.put("/api/reports/drafts/sales", json={"code": "st.dataframe(df)", "note": "fix width"}).json()
+    assert d["base_code"] == "st.write(df)" and d["kind"] == "dashboard"
+    assert [x["name"] for x in client.get("/api/reports/drafts").json()["drafts"]] == ["sales"]
+    with duckdb.connect(str(report_store.reports_db_path()), read_only=True) as con:
+        assert con.execute("SELECT code FROM _reports WHERE name = 'sales'").fetchone()[0] == "st.write(df)"
+
+    out = client.post("/api/reports/drafts/sales/publish").json()
+    assert out["created"] is False and [n["node_id"] for n in out["nodes_updated"]] == ["r1"]
+    with duckdb.connect(str(report_store.reports_db_path()), read_only=True) as con:
+        assert con.execute("SELECT code FROM _reports WHERE name = 'sales'").fetchone()[0] == "st.dataframe(df)"
+    node = client.get(f"/api/projects/{pid}").json()["flows"][0]["nodes"][1]
+    assert node["data"]["code"] == "st.dataframe(df)"          # the next run keeps the fix
+    assert client.get("/api/reports/drafts").json()["drafts"] == []
+
+
+def test_a_stale_editor_does_not_undo_a_published_fix(client, monkeypatch):
+    stale = [_flow("f1", [_report("r1", "Sales", code="old()")])]
+    pid = _project(client, "P", stale)
+    _publish("sales", writer={"project_id": pid, "flow_id": "f1", "node_id": "r1"})
+    client.put("/api/reports/drafts/sales", json={"code": "new()"})
+    client.post("/api/reports/drafts/sales/publish")
+    # The editor still had the old code: saving keeps the fix
+    saved = client.put(f"/api/projects/{pid}", json={"flows": stale}).json()
+    assert saved["flows"][0]["nodes"][1]["data"]["code"] == "new()"
+    # A real edit in the editor wins
+    edited = [_flow("f1", [_report("r1", "Sales", code="mine()")])]
+    saved = client.put(f"/api/projects/{pid}", json={"flows": edited}).json()
+    assert saved["flows"][0]["nodes"][1]["data"]["code"] == "mine()"
+
+
+def test_a_new_live_report_from_a_draft(client):
+    client.put("/api/reports/drafts/Revenue Live", json={"code": "st.write(sfs.read(persisted='x'))",
+                                                         "folder": "Finance", "title": "Revenue (live)"})
+    assert client.post("/api/reports/drafts/revenue_live/publish").json()["created"] is True
+    r = _listed(client)["revenue_live"]
+    assert r["kind"] == "live" and not r["orphaned"] and r["folder"] == "Finance" and r["title"] == "Revenue (live)"
+    assert client.delete("/api/reports/drafts/revenue_live").status_code == 404
+    client.put("/api/reports/drafts/revenue_live", json={"code": "x"})
+    assert client.delete("/api/reports/drafts/revenue_live").status_code == 200

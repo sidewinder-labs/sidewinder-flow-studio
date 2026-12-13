@@ -162,6 +162,9 @@ def left_behind(pid: str, body: LeftBehindIn):
 
 @router.put("/{pid}")
 def save_project(pid: str, body: ProjectSave):
+    # A report's code published from the viewer beats a stale copy in the editor
+    from app.services import report_service as _rs
+    body.flows = _rs.keep_viewer_code(pid, body.flows)
     # Flows missing from the save are being deleted, however the client removed them.
     going, staying = deletion.removed_flows(pid, body.flows)
     try:

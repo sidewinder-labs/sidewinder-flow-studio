@@ -44,6 +44,9 @@ async def run_flow(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
+    # A report's code published from the viewer beats a stale copy in the editor
+    from app.services.report_service import keep_viewer_code
+    body.flow_state = keep_viewer_code(body.project_id, [body.flow_state])[0]
     # Anything that fails before the background task starts must come back as
     # a readable message — otherwise the UI just sees an opaque 500.
     try:
