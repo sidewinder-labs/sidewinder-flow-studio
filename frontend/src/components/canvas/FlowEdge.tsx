@@ -44,7 +44,6 @@ export function FlowEdge({
     varName = idx <= 0 ? 'df' : `df${idx + 1}`
   }
 
-  // Edge colour logic
   // Edge colour logic (theme variables, tailwind.config.js)
   let stroke = 'rgb(var(--t-subtle))'                              // grey — not run
   if (isSevered)        stroke = 'rgb(var(--t-status-stopped))'    // orange — halted at stop

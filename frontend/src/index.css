@@ -32,11 +32,12 @@
   body { @apply bg-canvas-bg text-slate-100 font-sans; margin: 0; -webkit-font-smoothing: antialiased; }
 
   /* React Flow edges. Handles and the background come from React Flow's own
-     styles and the --xy-* variables further down. The stroke here overrides
-     FlowEdge's per-state colours, as it always has. */
+     styles and the --xy-* variables further down. This is only the default:
+     FlowEdge sets each edge's colour inline by run state (grey not run,
+     yellow running, orange stopped, blue data passed), so no !important. */
   .react-flow__edge-path {
-    stroke: theme('colors.accent.DEFAULT') !important;
-    stroke-width: 2 !important;
+    stroke: theme('colors.accent.DEFAULT');
+    stroke-width: 2;
   }
   .react-flow__edge.animated .react-flow__edge-path {
     stroke-dasharray: 8 4;
