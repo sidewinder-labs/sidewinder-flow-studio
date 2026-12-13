@@ -5,6 +5,8 @@ One source per call, returned as an Arrow table:
     connection + table   a [schema.]table on an SFS connection, read in the database
     connection + sql     one read query, in the connection's own dialect
     persisted            a local persisted table (persist.duckdb)
+                         (with sql: one DuckDB query over it, named data; also for
+                         node and report)
     flow + node          a node's output from its last run (cached frame; gone when
                          the cache is cleared — reports should prefer persisted)
     report               another report's published table
@@ -40,25 +42,29 @@ def _ident(name: str) -> str:
     return '"' + str(name).replace('"', '""') + '"'
 
 
-def _select(columns: list[str] | None, limit: int | None, cap: int) -> str:
-    cols = ", ".join(_ident(c) for c in columns) if columns else "*"
+def _select(columns: list[str] | None, limit: int | None, cap: int, sql: str | None = None) -> str:
     n = min(limit or cap, cap)
+    if sql:                                   # DuckDB SQL over the source, named data
+        return f"SELECT * FROM ({sql}) AS sfs_q LIMIT {n + 1}"
+    cols = ", ".join(_ident(c) for c in columns) if columns else "*"
     return f'SELECT {cols} FROM {_ident(compiler.RELATION)} LIMIT {n + 1}'
 
 
-def _duckdb_read(setup, columns, limit, cap, timeout) -> pa.Table:
-    """Run on an in-memory DuckDB where setup(con) defines RELATION,
-    interrupting the read after `timeout` s."""
+def _duckdb_read(setup, columns, limit, cap, timeout, sql: str | None = None) -> pa.Table:
+    """Run on an in-memory DuckDB where setup(con) defines RELATION (and
+    `data`, for sql), interrupting the read after `timeout` s."""
     import duckdb
     from app.explore.sources import QueryTimeout
     con = duckdb.connect()
     try:
         setup(con)
+        if sql:
+            con.execute(f"CREATE VIEW data AS SELECT * FROM {_ident(compiler.RELATION)}")
         timer = threading.Timer(timeout, con.interrupt)
         timer.start()
         try:
             from app.core.duckdb_arrow import query_to_arrow
-            return query_to_arrow(con, _select(columns, limit, cap))
+            return query_to_arrow(con, _select(columns, limit, cap, sql))
         except duckdb.InterruptException:
             raise QueryTimeout(f"Read stopped after {timeout:g} s: filter or aggregate in the source")
         finally:
@@ -89,20 +95,27 @@ def read_cached(spec: dict, cap: int, timeout: float) -> pa.Table:
     """persisted / flow+node / report sources (DuckDB, read-only)."""
     from app.core import report_store
     columns, limit = spec.get("columns"), spec.get("limit")
+    sql = spec.get("sql")
+    if sql:                                   # one read query over the source, in DuckDB's SQL
+        from app.explore import live
+        try:
+            sql = live.check_read_query(sql, "duckdb")
+        except live.SourceError as exc:
+            raise BadSource(str(exc))
     if spec.get("persisted"):
         tbl = report_store.sanitize_table(spec["persisted"])
         path = Path(settings.PERSIST_DB)
         with report_store.PERSIST_LOCK:          # compaction swaps the file
             if not path.exists() or not _table_exists(path, "p", tbl):
                 raise SourceNotFound(f"No persisted table '{tbl}'")
-            return _duckdb_read(_attached(path, "p", tbl), columns, limit, cap, timeout)
+            return _duckdb_read(_attached(path, "p", tbl), columns, limit, cap, timeout, sql)
     if spec.get("report"):
         tbl = report_store.sanitize_table(spec["report"])
         path = report_store.reports_db_path()
         with report_store.REPORTS_LOCK:
             if not path.exists() or tbl.startswith("_") or not _table_exists(path, "r", tbl):
                 raise SourceNotFound(f"No report '{tbl}'")
-            return _duckdb_read(_attached(path, "r", tbl), columns, limit, cap, timeout)
+            return _duckdb_read(_attached(path, "r", tbl), columns, limit, cap, timeout, sql)
     if spec.get("node"):
         from app.core.frame_cache import frame_path, has_frame
         from app.engine.executor import _duckdb_scan
@@ -111,7 +124,7 @@ def read_cached(spec: dict, cap: int, timeout: float) -> pa.Table:
             raise SourceNotFound("This node has no output yet: run its flow. (Node outputs are a cache; "
                                  "persist the node for data that lasts.)")
         scan = _duckdb_scan(frame_path(project_id, spec["node"]))
-        return _duckdb_read(lambda con: con.register(compiler.RELATION, scan), columns, limit, cap, timeout)
+        return _duckdb_read(lambda con: con.register(compiler.RELATION, scan), columns, limit, cap, timeout, sql)
     raise BadSource("Say what to read: connection (with table or sql), persisted, node or report")
 
 

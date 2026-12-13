@@ -6,13 +6,14 @@ import { GraphicWalker, chartToWorkflow, slateTheme } from '@kanaries/graphic-wa
 import type { IDataQueryPayload, IMutField, IRow, IUIThemeConfig, VizSpecStore } from '@kanaries/graphic-walker'
 import Editor from '@monaco-editor/react'
 import {
-  ArrowLeft, Calendar, ChevronDown, ChevronRight, Code2, Database, Eye, FolderTree, Grid3x3, Hash, Layers, ListTree,
+  ArrowLeft, Calendar, LayoutDashboard, ChevronDown, ChevronRight, Code2, Database, Eye, FolderTree, Grid3x3, Hash, Layers, ListTree,
   Play, Plus, RefreshCw, Search, Server, Settings2, Table2, Type,
 } from 'lucide-react'
 import { useStore } from '@/store'
+import { useFeatures } from '@/utils/engines'
 import { api } from '@/utils/api'
 import type { BrowserSettings, ExploreDrillConfig, ExploreField, ExploreFrame, ExplorePersisted, ExploreSource, ExploreTable } from '@/types'
-import { CreateNodeDialog, DrillPanel, DrillSettingsDialog } from './ExploreActions'
+import { CreateNodeDialog, DrillPanel, DrillSettingsDialog, SaveReportDialog } from './ExploreActions'
 import { isLive, sourceKey } from './source'
 import { useTheme, monacoTheme } from '@/hooks/useTheme'
 
@@ -453,7 +454,8 @@ function Walker({ source, fields, onEditSql, onOpen }: {
   const theme = useTheme()
   const [log, setLog] = useState<QueryLog[]>([])
   const [showSql, setShowSql] = useState(false)
-  const [dialog, setDialog] = useState<'node' | 'drill-settings' | null>(null)
+  const [dialog, setDialog] = useState<'node' | 'report' | 'drill-settings' | null>(null)
+  const { reports: hasReports } = useFeatures()
   const [drillOpen, setDrillOpen] = useState(false)
   const [drillConfig, setDrillConfig] = useState<ExploreDrillConfig | null>(null)
   const storeRef = useRef<VizSpecStore | null>(null)
@@ -540,6 +542,12 @@ function Walker({ source, fields, onEditSql, onOpen }: {
             title="Add this view to the open flow as a processor node">
             <Plus size={11} /> Create node
           </button>
+          {hasReports && (
+            <button className="btn-ghost text-xs py-0.5 gap-1 border border-canvas-border" onClick={() => setDialog('report')}
+              title="Save this chart as a report in the report viewer">
+              <LayoutDashboard size={11} /> Save as report
+            </button>
+          )}
         </span>
       </div>
       {last?.truncated && (
@@ -569,6 +577,11 @@ function Walker({ source, fields, onEditSql, onOpen }: {
       )}
       </div>
       {dialog === 'node' && <CreateNodeDialog source={source} payload={chartPayload} onClose={() => setDialog(null)} />}
+      {dialog === 'report' && (
+        <SaveReportDialog source={source} payload={chartPayload}
+          chart={() => (storeRef.current ? JSON.parse(JSON.stringify(storeRef.current.currentVis)) : null)}
+          defaultName={storeRef.current?.currentVis?.name || ''} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'drill-settings' && (
         <DrillSettingsDialog source={source} fields={fields} initial={drillConfig}
           onClose={() => setDialog(null)} onSaved={setDrillConfig} />

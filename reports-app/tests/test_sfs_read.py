@@ -60,3 +60,18 @@ def test_a_refused_read_fails_the_report_with_sfs_reason(reports_db, monkeypatch
     render._read_cached.clear()
     r = check_reports.check_report("sales_ok", code="sfs.read(persisted='nope')")
     assert r.status == "failed" and "No persisted table 'nope'" in r.errors[0]
+
+
+def test_a_report_made_from_an_explore_chart_renders(reports_db, monkeypatch):
+    # The shape app.explore.reportgen writes: the chart's query, then Vega-Lite
+    _fake_sfs(monkeypatch, [])
+    render._read_cached.clear()
+    code = '''df = sfs.read(persisted='orders', sql="""SELECT region, sum(amount) AS amount FROM data GROUP BY 1""")
+spec = {'mark': {'type': 'bar', 'tooltip': True},
+ 'encoding': {'x': {'field': 'region', 'type': 'nominal', 'title': 'Region'},
+              'y': {'field': 'amount', 'type': 'quantitative', 'title': 'sum(Amount)', 'stack': 'zero'}},
+ 'title': 'Sales by region'}
+st.vega_lite_chart(df, spec, width="stretch")
+'''
+    r = check_reports.check_report("sales_ok", code=code)
+    assert r.status == "ok", r

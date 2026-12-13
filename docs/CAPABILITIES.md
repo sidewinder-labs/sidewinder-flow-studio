@@ -550,6 +550,8 @@ Median is exact on PostgreSQL, ClickHouse and DuckDB, approximate on Trino, and 
 
 From a node output or persisted table you get a **DuckDB** processor over `df` — connect the source node to it. From a database you choose the engine: **pandas** runs the query through `get_engine()` and brings the result into the flow; **SQL ⚡** runs it inside the database and returns only the result.
 
+**Explore → report** — **Save as report** (next to Create node; Docker with the report viewer) saves the chart as a live report in the report viewer. The report runs the chart's query each time it's viewed, through `sfs.read` as the person viewing (cached 5 minutes), and draws the same chart with `st.vega_lite_chart`: bar, line, area, point, tick, rect, pie (arc), text and box plot, with colour, size, opacity, shape, one facet per axis, sorting and stacking; several measures on one axis become one series each; a table view becomes a table. Maps aren't translated (the report shows the data as a table). The chart's filters are fixed as they were. It's saved as a draft: open it from the dialog or the viewer's *Drafts*, check it and publish. The code is ordinary report code, so you can change it afterwards like any report. A chart on a node output reads a cache that a restart clears; persist the node and explore the persisted table for a report that lasts. Create node is unaffected.
+
 **Drill-through** — on a node output or persisted table, **Drill** fetches the detail rows behind a chart point from a live table. Set it up once per source: pick the connection and detail table, and map the fields that identify a row (same-named text and date columns are suggested). The panel lists the chart's points; picking one runs `SELECT * FROM <detail> WHERE …` with that point's values and the chart's filters on the mapped columns, under the same guardrails, showing up to 1,000 rows. Fields without a mapping are listed as not applied — nothing is guessed. **Explore these rows** opens the detail query as a live SQL source.
 
 **Report node** — a data product viewable by people who never open SFS: the optional Streamlit viewer reads a shared DuckDB file. Authored dashboard. Write Streamlit code (or have the AI draft it). Pre-injected: `st`, `df`, `pd`.
@@ -576,6 +578,7 @@ The viewer runs in Docker: start it with `docker compose --profile reports up -d
 
 ```python
 orders  = sfs.read(persisted="orders_clean")                        # durable: the usual choice
+by_reg  = sfs.read(persisted="orders_clean", sql="SELECT region, sum(amount) AS amount FROM data GROUP BY 1")
 targets = sfs.read("Sales PG", sql="SELECT region, target FROM targets")   # runs in the database
 recent  = sfs.read("Sales PG", table="public.orders", columns=["region", "amount"], limit=10_000)
 last    = sfs.read(flow="<flow id>", node="<node id>")               # a node's last output (a cache)
@@ -583,7 +586,7 @@ other   = sfs.read(report="monthly_sales")                          # another re
 st.bar_chart(orders.merge(targets, on="region").set_index("region")[["amount", "target"]])
 ```
 
-Reads are cached for 5 minutes (`fresh=True` reads again), stop at 1,000,000 rows (`REPORTS_READ_ROW_CAP`; the report says so when it cut) and 120 s (`REPORTS_READ_TIMEOUT_S`). A connection's SQL must be one read query, as in Explore. Reading needs the *query data* permission. Node outputs are a cache that clearing or a restart removes; persist the node for data a report relies on. `sfs.sources()` lists what you can read.
+Reads are cached for 5 minutes (`fresh=True` reads again), stop at 1,000,000 rows (`REPORTS_READ_ROW_CAP`; the report says so when it cut) and 120 s (`REPORTS_READ_TIMEOUT_S`). A connection's SQL must be one read query, as in Explore; with a persisted table, node output or report, `sql=` is one DuckDB query over it, named `data`. Reading needs the *query data* permission. Node outputs are a cache that clearing or a restart removes; persist the node for data a report relies on. `sfs.sources()` lists what you can read.
 
 **Live reports and drafts.** A report doesn't need a flow: a *live* report is just code reading with `sfs.read`, shown with ⚡. Changes made in the viewer, a new live report or new code for an existing one, wait as **drafts** (the viewer's *Drafts* section) until someone publishes them: the draft page shows what changed, a preview and **Publish** / **Discard**. Publishing new code for a report a Report node publishes changes that node's code too, so its next run keeps it; if the flow was open in the editor with the old code, saving or running it keeps the new code (an edit you make there still wins).
 

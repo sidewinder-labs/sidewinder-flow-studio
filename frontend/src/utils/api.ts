@@ -527,6 +527,10 @@ export const api = {
     node: (source: ExploreSource, payload: object, mode: 'dataset' | 'chart', engine?: 'sql' | 'pandas') =>
       req<{ node: { label: string; engine: string; code: string; target_connection?: string }; notes: string[] }>(
         '/explore/node', { method: 'POST', body: JSON.stringify({ source, payload, mode, engine }) }),
+    /** Save the chart as a live report's draft (published from the viewer's Drafts). */
+    report: (source: ExploreSource, payload: object, chart: object, name: string, folder?: string, description?: string) =>
+      req<{ draft: string; code: string; notes: string[] }>(
+        '/explore/report', { method: 'POST', body: JSON.stringify({ source, payload, chart, name, folder, description }) }),
     drillConfig: (source: ExploreSource) =>
       req<{ config: ExploreDrillConfig | null }>(`/explore/drill-config?${new URLSearchParams(source as Record<string, string>)}`),
     saveDrillConfig: (source: ExploreSource, config: ExploreDrillConfig | null) =>

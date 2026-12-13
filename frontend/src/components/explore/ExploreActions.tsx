@@ -1,6 +1,7 @@
 // Explore → flow (Create node) and drill-through (settings + panel).
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Check, Plus, Settings2, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Check, LayoutDashboard, Plus, Settings2, Trash2, X } from 'lucide-react'
+import { useReportViewer, viewerBase } from '@/utils/reports'
 import { useStore, waitForCanvasNode } from '@/store'
 import { api } from '@/utils/api'
 import type { ExploreDrillConfig, ExploreField, ExploreSource } from '@/types'
@@ -45,6 +46,85 @@ function Choice<T extends string>({ value, options, onChange }: {
         </button>
       ))}
     </div>
+  )
+}
+
+// ── Save as report ────────────────────────────────────────────────────────────
+
+/** The chart as a live report in the report viewer: its query read with
+ *  sfs.read when viewed, its chart translated to Vega-Lite. Saved as a draft,
+ *  published from the viewer's Drafts. Create node is unaffected. */
+export function SaveReportDialog({ source, payload, chart, defaultName, onClose }: {
+  source: ExploreSource; payload: () => object | null; chart: () => any; defaultName: string; onClose: () => void
+}) {
+  const { activeProject } = useStore()
+  const [viewer] = useReportViewer()
+  const [name, setName] = useState(defaultName)
+  const [folder, setFolder] = useState(activeProject?.name ?? '')
+  const [description, setDescription] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<{ draft: string; notes: string[] } | null>(null)
+
+  const save = async () => {
+    const p = payload(), c = chart()
+    if (!p || !c) return
+    setBusy(true); setError(null)
+    try {
+      const r = await api.explore.report(source, p, c, name.trim(), folder.trim() || undefined, description.trim() || undefined)
+      setDone({ draft: r.draft, notes: r.notes })
+    } catch (e) {
+      setError(apiError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const base = viewerBase(viewer)
+
+  return (
+    <Modal title="Save this chart as a report" onClose={onClose}>
+      {done ? (
+        <>
+          <div className="flex items-start gap-2 text-sm text-slate-200">
+            <Check size={16} className="text-status-ok mt-0.5 shrink-0" />
+            <span>Saved as a draft. Nobody sees it until it's published: open it under <b>Drafts</b> in the report
+              viewer, check it, and press Publish.</span>
+          </div>
+          {done.notes.map((n) => <div key={n} className="text-xs text-amber-300">{n}</div>)}
+          <div className="flex gap-2">
+            {base && <a className="btn-pri" href={`${base}/draft_${done.draft}`} target="_blank" rel="noreferrer">
+              Open the draft</a>}
+            <button className="btn-ghost border border-canvas-border" onClick={onClose}>Stay in Explore</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-xs text-muted">The report runs this chart's query each time it's viewed (cached for 5
+            minutes), as the person viewing it, and draws the same chart. Filters are fixed as they are now.</p>
+          <div>
+            <div className="label">Name</div>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          </div>
+          <div>
+            <div className="label">Folder</div>
+            <input className="input" value={folder} onChange={(e) => setFolder(e.target.value)}
+              placeholder="Finance/Monthly for subfolders" />
+          </div>
+          <div>
+            <div className="label">Description</div>
+            <input className="input" value={description} onChange={(e) => setDescription(e.target.value)}
+              placeholder="One line, shown in the viewer's catalog" />
+          </div>
+          {error && <div className="text-xs text-red-400 break-words">{error}</div>}
+          <div className="flex items-center gap-2">
+            <button className="btn-pri gap-1.5" onClick={save} disabled={!name.trim() || busy}>
+              <LayoutDashboard size={12} /> {busy ? 'Saving…' : 'Save as draft'}
+            </button>
+            <button className="btn-ghost border border-canvas-border" onClick={onClose}>Cancel</button>
+          </div>
+        </>
+      )}
+    </Modal>
   )
 }
 

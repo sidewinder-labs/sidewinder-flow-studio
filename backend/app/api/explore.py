@@ -272,6 +272,74 @@ async def make_node(body: NodeIn, db: AsyncSession = Depends(get_db)):
     raise HTTPException(400, f"Unknown source kind '{s.kind}'")
 
 
+# ── Explore → report ─────────────────────────────────────────────────────────
+
+class ReportIn(BaseModel):
+    source: Source
+    payload: dict                   # the chart as a query (chartToWorkflow)
+    chart: dict                     # Graphic Walker's chart spec (encodings, config)
+    name: str
+    folder: str | None = None
+    description: str | None = None
+
+
+def _flow_of(project_id: str, node_id: str) -> str | None:
+    from app.services import project_service
+    for flow in (project_service.get_project(project_id) or {}).get("flows", []):
+        if any(n.get("id") == node_id for n in flow.get("nodes", [])):
+            return flow["id"]
+    return None
+
+
+@router.post("/report")
+@needs("flows.run")
+async def save_report(body: ReportIn, db: AsyncSession = Depends(get_db)):
+    """Save the chart as a live report's draft: its query read with sfs.read,
+    its chart as Vega-Lite. Published from the viewer's Drafts, like any
+    draft. Replaces an earlier draft of the same name, never a report."""
+    from app.core import report_store
+    from app.explore import reportgen
+    s = body.source
+    if not body.name.strip():
+        raise HTTPException(400, "Give the report a name")
+    try:
+        if s.kind == "frame":
+            label = await run_in_threadpool(_frame_label, s.project_id, s.node_id)
+            fields = (await run_in_threadpool(sources.cached_schema, "frame", **s.cached()))["fields"]
+            code, notes = reportgen.make_report("frame", body.payload, fields, body.chart, label=label,
+                                                flow=_flow_of(s.project_id, s.node_id), node=s.node_id)
+        elif s.kind == "persist":
+            fields = (await run_in_threadpool(sources.cached_schema, "persist", **s.cached()))["fields"]
+            label = s.table
+            code, notes = reportgen.make_report("persist", body.payload, fields, body.chart, label=label,
+                                                persisted=s.table)
+        elif s.kind in LIVE:
+            eng, dialect = await _engine(db, s.connection)
+            fields = (await run_in_threadpool(_live_schema, eng, dialect, s))["fields"]
+            label = s.table if s.kind == "table" else f"SQL on {s.connection}"
+            code, notes = reportgen.make_report(s.kind, body.payload, fields, body.chart, label=label,
+                                                connection=s.connection, dialect=dialect, **s.live())
+        else:
+            raise HTTPException(400, f"Unknown source kind '{s.kind}'")
+    except (ValueError, CompileError) as exc:
+        raise HTTPException(400, str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _db_error("Could not build the report", exc)
+    tbl = report_store.sanitize_table(body.name)
+    if await run_in_threadpool(report_store.has_report, tbl):
+        raise HTTPException(409, f"A report named '{tbl}' exists already. Pick another name; to change that "
+                                 "report, edit it in the viewer.")
+    draft = await run_in_threadpool(lambda: report_store.write_draft(
+        body.name, code, title=body.name.strip(), folder=(body.folder or "").strip() or None,
+        description=(body.description or "").strip() or None, note=f"Made from an Explore chart ({label})",
+        author="explore"))
+    return {"draft": draft["name"], "code": code, "notes": notes}
+
+
 # ── drill-through (cached sources → a live detail table) ──────────────────────
 
 def _cached_only(s: Source):
