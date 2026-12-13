@@ -16,7 +16,8 @@ import { ViewAsPython } from './ViewAsPython'
 import { InputSize } from './InputSize'
 import { AgentBox } from './AgentBox'
 import Editor from '@monaco-editor/react'
-import { RefreshCw, Save, BookmarkPlus, Compass, HelpCircle } from 'lucide-react'
+import { RefreshCw, Save, BookmarkPlus, Compass, HelpCircle, ExternalLink } from 'lucide-react'
+import { reportLink, reportTable, useReportViewer } from '@/utils/reports'
 import { openNodeInExplore } from '@/components/nodes/ReportNodes'
 import { useInsertTarget } from '@/components/help/insert'
 import { openHelp } from '@/components/help/HelpPanel'
@@ -959,7 +960,12 @@ export function ReportPanel({ nodeId }: { nodeId: string }) {
   const [label, setLabel] = useState(data.label ?? 'Report')
   const [name, setName] = useState(data.report_name ?? '')
   const [code, setCode] = useState(data.code ?? '')
+  const [folder, setFolder] = useState(data.report_folder ?? '')
+  const [description, setDescription] = useState(data.report_description ?? '')
+  const [tags, setTags] = useState<string>((data.report_tags ?? []).join(', '))
   const [saved, setSaved] = useState(false)
+  const [viewer] = useReportViewer()
+  const warning = useStore((s) => s.execState[nodeId]?.report_warning)
 
   useEffect(() => {
     const fresh = useStore.getState().activeProject?.flows
@@ -968,14 +974,21 @@ export function ReportPanel({ nodeId }: { nodeId: string }) {
     setLabel(node?.data?.label ?? 'Report')
     setName(node?.data?.report_name ?? '')
     setCode(node?.data?.code ?? '')
+    setFolder(node?.data?.report_folder ?? '')
+    setDescription(node?.data?.report_description ?? '')
+    setTags((node?.data?.report_tags ?? []).join(', '))
     setSaved(false)
   }, [nodeId])
 
   const save = useCallback(() => {
     if (!activeFlowId) return
-    updateNodeData(activeFlowId, nodeId, { label, report_name: name, code })
+    updateNodeData(activeFlowId, nodeId, {
+      label, report_name: name, code, report_folder: folder, report_description: description,
+      report_tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
+    })
     setSaved(true); setTimeout(() => setSaved(false), 1500)
-  }, [activeFlowId, nodeId, label, name, code, updateNodeData])
+  }, [activeFlowId, nodeId, label, name, code, folder, description, tags, updateNodeData])
+  const link = reportLink(viewer, reportTable(name || label))
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -997,7 +1010,32 @@ export function ReportPanel({ nodeId }: { nodeId: string }) {
         <label className="label">Report name</label>
         <input className="input font-mono" value={name} onChange={(e) => setName(e.target.value)} onBlur={save}
           placeholder="e.g. salary_dashboard (defaults to label)" />
+        {link && <a href={link} target="_blank" rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs mt-1 text-accent hover:underline">
+          Open in the report viewer <ExternalLink size={10} /></a>}
+        {warning && <p className="text-xs text-amber-300 mt-1">{warning}</p>}
       </div>
+      <details className="shrink-0 text-xs">
+        <summary className="cursor-pointer text-muted">Folder, description and tags in the viewer</summary>
+        <div className="space-y-2 mt-2">
+          <div>
+            <label className="label">Folder</label>
+            <input className="input" value={folder} onChange={(e) => setFolder(e.target.value)} onBlur={save}
+              placeholder="Blank: the project's name. Finance/Monthly for subfolders" />
+          </div>
+          <div>
+            <label className="label">Description</label>
+            <input className="input" value={description} onChange={(e) => setDescription(e.target.value)} onBlur={save}
+              placeholder="One line, shown in the viewer's catalog" />
+          </div>
+          <div>
+            <label className="label">Tags</label>
+            <input className="input" value={tags} onChange={(e) => setTags(e.target.value)} onBlur={save}
+              placeholder="Comma-separated" />
+          </div>
+          <p className="text-subtle">Blank keeps what was set in Meta → Reports. Applied at the next run.</p>
+        </div>
+      </details>
       <div className="shrink-0">
         <AgentBox
           nodeId={nodeId}

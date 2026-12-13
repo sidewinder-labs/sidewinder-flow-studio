@@ -7,8 +7,45 @@ const BASE = '/api'
 export interface DeletePreview {
   flows: { id: string; name: string; scheduled: boolean }[]
   persisted_tables: string[]
+  reports: string[]
   running: boolean
 }
+
+/** A Report node that publishes a report (Meta → Reports). */
+export type ReportWriter = PersistWriter
+
+/** One published report (Meta → Reports). */
+export interface ReportItem {
+  name: string                  // the table name, and the viewer's address for it
+  title: string
+  kind: 'dashboard' | 'explore'
+  folder: string | null
+  description: string | null
+  tags: string[]
+  rows: number
+  updated_at: number | null
+  created_at: number | null     // null for reports published before 2.6
+  written_by: { project_id: string; flow_id: string; node_id: string } | null
+  writers: ReportWriter[]
+  orphaned: boolean
+  clash: boolean                // published by more than one Report node
+  legacy: boolean               // an Explore node's report from before 1.22
+  stale: boolean
+}
+
+export interface ReportsData {
+  file_bytes: number
+  used_bytes: number
+  reclaimable_bytes: number
+  stale_days: number
+  reports: ReportItem[]
+}
+
+/** Where the report viewer is: url null = this page's host on `port`. */
+export interface ReportViewer { url: string | null; port: number; reachable: boolean }
+
+/** A report a save would stop publishing, with the nodes that published it. */
+export interface LeftBehindReport { report: string; nodes: string[] }
 
 /** A node whose persist settings write a local persisted table. */
 export interface PersistWriter {
@@ -304,6 +341,16 @@ export const api = {
     compact: () => req<{ before_bytes: number; after_bytes: number }>('/persist/compact', { method: 'POST' }),
   },
 
+  reports: {
+    list:    () => req<ReportsData>('/reports/'),
+    viewer:  () => req<ReportViewer>('/reports/viewer'),
+    drop:    (reports: string[]) => req<{ dropped: string[]; refused: { report: string; reason: string }[] }>(
+      '/reports/drop', { method: 'POST', body: JSON.stringify({ reports }) }),
+    update:  (name: string, fields: { title?: string; folder?: string; description?: string; tags?: string[] }) =>
+      req<{ ok: boolean }>(`/reports/${encodeURIComponent(name)}`, { method: 'PATCH', body: JSON.stringify(fields) }),
+    compact: () => req<{ before_bytes: number; after_bytes: number }>('/reports/compact', { method: 'POST' }),
+  },
+
   diagnostics: () => req<{ install: 'docker' | 'desktop' | 'source'; version: string; text: string }>('/diagnostics/'),
 
   projects: {
@@ -312,12 +359,14 @@ export const api = {
     create: (name: string, description?: string) =>
       req<Project>('/projects/', { method: 'POST', body: JSON.stringify({ name, description }) }),
     save: (id: string, payload: object) =>
-      req<Project & { persist_dropped?: string[]; persist_refused?: { table: string; reason: string }[] }>(
+      req<Project & { persist_dropped?: string[]; persist_refused?: { table: string; reason: string }[];
+                      reports_dropped?: string[]; reports_refused?: { report: string; reason: string }[] }>(
         `/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
     leftBehind: (id: string, flows: object[]) =>
-      req<{ tables: LeftBehindTable[] }>(`/projects/${id}/left-behind`, { method: 'POST', body: JSON.stringify({ flows }) }),
-    delete: (id: string, dropPersisted = false) =>
-      req<{ dropped_tables: string[] }>(`/projects/${id}?drop_persisted=${dropPersisted}`, { method: 'DELETE' }),
+      req<{ tables: LeftBehindTable[]; reports: LeftBehindReport[] }>(`/projects/${id}/left-behind`, { method: 'POST', body: JSON.stringify({ flows }) }),
+    delete: (id: string, dropPersisted = false, dropReports = false) =>
+      req<{ dropped_tables: string[]; dropped_reports: string[] }>(
+        `/projects/${id}?drop_persisted=${dropPersisted}&drop_reports=${dropReports}`, { method: 'DELETE' }),
     deletePreview: (id: string, flowId?: string) =>
       req<DeletePreview>(`/projects/${id}/delete-preview${flowId ? `?flow_id=${encodeURIComponent(flowId)}` : ''}`),
     trash:   () => req<TrashedProject[]>('/projects/trash/'),

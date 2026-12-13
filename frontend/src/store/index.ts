@@ -85,12 +85,12 @@ interface AppState {
   createProject: (name: string, description?: string) => Promise<void>
   /** ask: an explicit save (Save, Ctrl+S): offer to drop persisted tables it leaves behind */
   saveProject: (opts?: { ask?: boolean }) => Promise<void>
-  deleteProject: (id: string, dropPersisted?: boolean) => Promise<void>
+  deleteProject: (id: string, dropPersisted?: boolean, dropReports?: boolean) => Promise<void>
 
   activeFlow: () => FlowMeta | null
   setActiveFlow: (id: string) => void
   addFlow: () => void
-  deleteFlow: (id: string, dropPersisted?: boolean) => Promise<void>
+  deleteFlow: (id: string, dropPersisted?: boolean, dropReports?: boolean) => Promise<void>
   toggleFlowActive: (id: string) => void
   renameFlow: (flowId: string, name: string) => void
 
@@ -184,22 +184,25 @@ export const useStore = create<AppState>((set, get) => ({
       set({ activeProject })
     }
     const { id, flows, name } = activeProject
-    let drop_tables: string[] = []
+    let drop_tables: string[] = [], drop_reports: string[] = []
     if (opts?.ask) {
-      const left = await api.projects.leftBehind(id, flows).catch(() => ({ tables: [] }))
-      if (left.tables.length) {
-        const answer = await askLeftBehind(left.tables)
+      const left = await api.projects.leftBehind(id, flows).catch(() => ({ tables: [], reports: [] }))
+      if (left.tables.length || left.reports?.length) {
+        const answer = await askLeftBehind(left.tables, left.reports ?? [])
         if (answer === null) return                       // cancelled: not saved
-        drop_tables = answer
+        drop_tables = answer.tables
+        drop_reports = answer.reports
       }
     }
-    const saved = await api.projects.save(id, { flows, name, ...(drop_tables.length ? { drop_tables } : {}) })
-    if (saved.persist_refused?.length)
-      window.alert('Saved, but not dropped:\n' + saved.persist_refused.map((r) => `${r.table}: ${r.reason}`).join('\n'))
+    const saved = await api.projects.save(id, { flows, name, ...(drop_tables.length ? { drop_tables } : {}),
+                                                ...(drop_reports.length ? { drop_reports } : {}) })
+    const refused = [...(saved.persist_refused ?? []).map((r) => `${r.table}: ${r.reason}`),
+                     ...(saved.reports_refused ?? []).map((r) => `${r.report}: ${r.reason}`)]
+    if (refused.length) window.alert('Saved, but not dropped:\n' + refused.join('\n'))
   },
 
-  deleteProject: async (id, dropPersisted = false) => {
-    await api.projects.delete(id, dropPersisted)
+  deleteProject: async (id, dropPersisted = false, dropReports = false) => {
+    await api.projects.delete(id, dropPersisted, dropReports)
     const { activeProject } = get()
     set((s) => ({
       projects: s.projects.filter((p) => p.id !== id),
@@ -241,12 +244,12 @@ export const useStore = create<AppState>((set, get) => ({
 
   // Saved straight away, so the backend stops the flow's schedule and removes
   // its cached frames now (the canvas keeps the store's flows up to date).
-  deleteFlow: async (id, dropPersisted = false) => {
+  deleteFlow: async (id, dropPersisted = false, dropReports = false) => {
     const { activeProject, activeFlowId } = get()
     if (!activeProject) return
     const flows = activeProject.flows.filter((f) => f.id !== id)
     await api.projects.save(activeProject.id, {
-      flows, name: activeProject.name, drop_persisted: dropPersisted,
+      flows, name: activeProject.name, drop_persisted: dropPersisted, drop_flow_reports: dropReports,
     })
     set({
       activeProject: { ...activeProject, flows },
@@ -603,7 +606,8 @@ export const useStore = create<AppState>((set, get) => ({
               duration_ms: (event as any).duration_ms,
               report_name: (event as any).report,
               report_kind: (event as any).kind,
-              report_url: (event as any).url,
+              report_url: (event as any).url ?? undefined,
+              report_warning: (event as any).warning ?? undefined,
             },
           },
         }))

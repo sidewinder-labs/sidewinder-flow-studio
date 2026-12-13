@@ -6,12 +6,13 @@ import { useStore } from '@/store'
 import { api, type ConnectionBundle } from '@/utils/api'
 import { downloadJson, pickJson } from '@/utils/download'
 import { ConnectionImport } from './ConnectionImport'
-import { useConnectionTypes, useDatabaseTypes } from '@/utils/engines'
+import { useConnectionTypes, useDatabaseTypes, useFeatures } from '@/utils/engines'
 import { openPlugins } from '@/components/plugins/PluginsDialog'
 import type { ConnectionType } from '@/utils/api'
 import { AgentProvidersPanel } from './AgentProvidersPanel'
 import { SettingsPanel } from './SettingsPanel'
 import { PersistedDataPanel } from '@/components/persist/PersistedData'
+import { ReportsDataPanel } from '@/components/reports/ReportsData'
 import { useEffect as _useEffect, useState as _useState } from 'react'
 import type { RunRow } from '@/types'
 
@@ -55,7 +56,8 @@ function RunsPanel() {
 
 export function MetadataPanel() {
   const { connections, variables, loadConnections, loadVariables } = useStore()
-  const [tab, setTab] = useState<'conn' | 'vars' | 'ai' | 'runs' | 'lib' | 'data' | 'settings'>('conn')
+  const [tab, setTab] = useState<'conn' | 'vars' | 'ai' | 'runs' | 'lib' | 'data' | 'reports' | 'settings'>('conn')
+  const { reports: hasReports } = useFeatures()
   const [libOpen, setLibOpen] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -181,7 +183,8 @@ export function MetadataPanel() {
   return (
     <div className="p-4 space-y-3">
       <div className="grid grid-cols-3 gap-1 bg-canvas-bg rounded-lg p-1">
-        {([['conn','Connections'],['vars','Variables'],['ai','AI'],['runs','Runs'],['lib','Library'],['data','Persisted'],['settings','Settings']] as const).map(([t,l]) => (
+        {([['conn','Connections'],['vars','Variables'],['ai','AI'],['runs','Runs'],['lib','Library'],['data','Persisted'],
+           ...(hasReports ? [['reports','Reports']] as const : []),['settings','Settings']] as const).map(([t,l]) => (
           <button key={t} onClick={() => setTab(t)}
             className={`flex-1 py-1.5 rounded text-xs font-medium transition-colors
               ${tab === t ? 'bg-surface-raised text-accent' : 'text-muted hover:text-slate-300'}`}>
@@ -349,6 +352,7 @@ export function MetadataPanel() {
       {tab === 'runs' && <RunsPanel />}
       {tab === 'settings' && <SettingsPanel />}
       {tab === 'data' && <PersistedDataPanel />}
+      {tab === 'reports' && <ReportsDataPanel />}
       {tab === 'lib' && (
         <div className="space-y-2">
           <p className="text-xs text-muted">Reusable functions. Inserting one copies it into a flow, so flows never depend on the library.</p>

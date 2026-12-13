@@ -8,6 +8,7 @@ import { DeleteDialog } from './DeleteDialog'
 import { ImportDialog } from './ImportDialog'
 import { OPEN_PLUGINS, PluginsDialog, type PluginsFilter } from '@/components/plugins/PluginsDialog'
 import { openHelp } from '@/components/help/HelpPanel'
+import { ReportsButton } from '@/components/reports/ReportsButton'
 
 export function TopBar() {
   const {
@@ -201,9 +202,9 @@ export function TopBar() {
         <DeleteDialog
           {...deleting}
           onClose={() => setDeleting(null)}
-          onConfirm={async (dropPersisted) => {
-            if (deleting.kind === 'project') await deleteProject(deleting.projectId, dropPersisted)
-            else await deleteFlow(deleting.flowId!, dropPersisted)
+          onConfirm={async (dropPersisted, dropReports) => {
+            if (deleting.kind === 'project') await deleteProject(deleting.projectId, dropPersisted, dropReports)
+            else await deleteFlow(deleting.flowId!, dropPersisted, dropReports)
           }}
         />
       )}
@@ -447,6 +448,7 @@ export function TopBar() {
         >
           <Compass size={13} /> <span className="text-xs">Explore</span>
         </button>
+        <ReportsButton />
         {activeProject && (
           <>
             <button

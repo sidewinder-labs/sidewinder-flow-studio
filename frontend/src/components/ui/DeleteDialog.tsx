@@ -1,7 +1,7 @@
 /**
  * Confirmation for deleting a project or a flow. Asks the backend what the
- * delete would affect (scheduled flows, persisted tables, a run in progress)
- * and offers to drop the persisted tables too. A project's name must be
+ * delete would affect (scheduled flows, persisted tables, reports, a run in
+ * progress) and offers to drop the persisted tables and reports too. A project's name must be
  * typed to confirm.
  */
 import { useEffect, useState } from 'react'
@@ -13,7 +13,7 @@ interface Props {
   projectId: string
   flowId?: string
   name: string
-  onConfirm: (dropPersisted: boolean) => Promise<void>
+  onConfirm: (dropPersisted: boolean, dropReports: boolean) => Promise<void>
   onClose: () => void
 }
 
@@ -21,6 +21,7 @@ export function DeleteDialog({ kind, projectId, flowId, name, onConfirm, onClose
   const [preview, setPreview] = useState<DeletePreview | null>(null)
   const [typed, setTyped] = useState('')
   const [dropTables, setDropTables] = useState(false)
+  const [dropReports, setDropReports] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -36,6 +37,7 @@ export function DeleteDialog({ kind, projectId, flowId, name, onConfirm, onClose
 
   const scheduled = preview?.flows.filter((f) => f.scheduled) ?? []
   const tables = preview?.persisted_tables ?? []
+  const reports = preview?.reports ?? []
   const nameOk = kind === 'flow' || typed.trim() === name.trim()
   const canDelete = !!preview && !preview.running && nameOk && !busy
 
@@ -43,7 +45,7 @@ export function DeleteDialog({ kind, projectId, flowId, name, onConfirm, onClose
     setBusy(true)
     setError('')
     try {
-      await onConfirm(dropTables && tables.length > 0)
+      await onConfirm(dropTables && tables.length > 0, dropReports && reports.length > 0)
       onClose()
     } catch (e: any) {
       // The backend refuses while a flow runs: show its message, not the status code
@@ -107,6 +109,18 @@ export function DeleteDialog({ kind, projectId, flowId, name, onConfirm, onClose
               Also delete persisted tables:{' '}
               <span className="font-mono text-slate-200">{tables.join(', ')}</span>
               <span className="block text-subtle mt-0.5">Off by default. Deleted tables can't be restored.</span>
+            </span>
+          </label>
+        )}
+
+        {reports.length > 0 && (
+          <label className="flex gap-2 items-start text-xs text-slate-300 cursor-pointer">
+            <input type="checkbox" className="mt-0.5" checked={dropReports} onChange={(e) => setDropReports(e.target.checked)} />
+            <span>
+              Also delete reports:{' '}
+              <span className="font-mono text-slate-200">{reports.join(', ')}</span>
+              <span className="block text-subtle mt-0.5">Off by default: people may still look at them in the
+                report viewer. Kept reports show as orphaned in Meta → Reports.</span>
             </span>
           </label>
         )}

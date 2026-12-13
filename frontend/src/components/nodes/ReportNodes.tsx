@@ -5,7 +5,8 @@
 import { memo } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import type { DataNodeProps } from './nodeProps'
-import { Compass, LayoutDashboard, ExternalLink } from 'lucide-react'
+import { Compass, LayoutDashboard, ExternalLink, AlertTriangle } from 'lucide-react'
+import { reportLink, reportTable, useReportViewer } from '@/utils/reports'
 import { useStore } from '@/store'
 import { StatusIcon } from '@/components/ui/NodeStatus'
 import type { ExploreData, ReportData } from '@/types'
@@ -16,6 +17,10 @@ function ReportishNode({
   const { execState, setSelectedNode } = useStore()
   const state = execState[id]
   const isExplore = kind === 'explore'
+  const [viewer] = useReportViewer(!isExplore)
+  const link = isExplore ? null
+    : state?.report_url ?? (state?.report_name ? reportLink(viewer, state.report_name)
+      : reportLink(viewer, reportTable((data as ReportData).report_name || data.label)))
 
   const border = isExplore ? 'border-teal-500/50' : 'border-pink-500/50'
   const bg     = isExplore ? 'bg-teal-950/40'     : 'bg-pink-950/40'
@@ -43,16 +48,24 @@ function ReportishNode({
           >
             Open in Explore <Compass size={10} />
           </button>
-        ) : state?.report_url ? (
-          <a
-            href={state.report_url}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className={`inline-flex items-center gap-1 text-xs mt-1 ${text} underline underline-offset-2 hover:brightness-125`}
-          >
-            Open dashboard <ExternalLink size={10} />
-          </a>
+        ) : link ? (
+          <>
+            <a
+              href={link}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className={`inline-flex items-center gap-1 text-xs mt-1 ${text} underline underline-offset-2 hover:brightness-125`}
+              title={state?.report_name ? 'Open the published report' : 'Open in the report viewer (run the flow to publish it)'}
+            >
+              Open report <ExternalLink size={10} />
+            </a>
+            {state?.report_warning && (
+              <div className="flex gap-1 text-[10px] text-amber-300 mt-1" title={state.report_warning}>
+                <AlertTriangle size={10} className="shrink-0 mt-px" /> Another Report node publishes this name
+              </div>
+            )}
+          </>
         ) : (
           <div className="text-xs text-muted italic">
             Run flow to publish{(data as ReportData).report_name ? ` → ${(data as ReportData).report_name}` : ''}

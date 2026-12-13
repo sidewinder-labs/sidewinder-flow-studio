@@ -35,6 +35,10 @@ export interface ReportData {
   label: string
   report_name: string
   code: string
+  // What the report viewer shows (blank folder: the project's name)
+  report_folder?: string
+  report_description?: string
+  report_tags?: string[]
 }
 
 export interface StopData {
@@ -147,6 +151,7 @@ export interface NodeExecState {
   report_name?: string
   report_url?: string
   report_kind?: string
+  report_warning?: string      // e.g. another Report node publishes the same name
   rows_in?: number
   rows_out?: number
   duration_ms?: number

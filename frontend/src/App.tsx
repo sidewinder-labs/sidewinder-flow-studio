@@ -51,6 +51,18 @@ function EmptyState() {
   )
 }
 
+async function openFlowFromHash(hash: string) {
+  const q = Object.fromEntries(new URLSearchParams(hash.split('?')[1] ?? ''))
+  const { openProject, setActiveFlow, setSelectedNode } = useStore.getState()
+  history.replaceState(null, '', window.location.pathname + window.location.search)
+  if (!q.project) return
+  try { await openProject(q.project) } catch { return }          // gone, or not allowed
+  if (q.flow && useStore.getState().activeProject?.flows.some((f) => f.id === q.flow)) {
+    setActiveFlow(q.flow)
+    if (q.node) setSelectedNode(q.node)
+  }
+}
+
 export default function App() {
   const { loadProjects, loadConnections, loadVariables, activeProject, activeFlowId, view, openExplore } = useStore()
 
@@ -60,6 +72,8 @@ export default function App() {
     loadVariables()
     // Deep link: #/explore?kind=frame&project_id=…&node_id=…
     if (window.location.hash.startsWith('#/explore')) openExplore(sourceFromHash(window.location.hash))
+    // Deep link from the report viewer: #/flow?project=…&flow=…&node=…
+    if (window.location.hash.startsWith('#/flow')) openFlowFromHash(window.location.hash)
   }, [])
 
   // Desktop edition: the welcome screen until the user has closed it once
