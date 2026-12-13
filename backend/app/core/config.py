@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     REPORTS_INTERNAL_URL: str = "http://localhost:8501"
     # Meta → Reports marks a report stale when not published for this many days
     REPORTS_STALE_DAYS: int = 90
+    # sfs.read in report code: rows one read returns at most, and how long it may run
+    REPORTS_READ_ROW_CAP: int = 1_000_000
+    REPORTS_READ_TIMEOUT_S: float = 120.0
 
     # Failure alerting (scheduler) — leave blank to disable a channel
     SLACK_WEBHOOK_URL: str = ""
