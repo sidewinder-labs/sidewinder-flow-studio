@@ -116,7 +116,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="Sidewinder Flow Studio API",
-        version="2.6.0",
+        version="2.7.0",
         description="Visual Python notebook DAG with scheduling",
         lifespan=lifespan,
     )
