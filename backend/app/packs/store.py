@@ -142,10 +142,14 @@ def install_zip(zip_path: Path, sfs_version: str, *, keys=None, provided: dict |
         why = compatible(m, sfs_version)
         if why:
             raise PackError(f"{m['name']} {m['version']} doesn't fit this SFS: {why}")
-        app_has = set(provided if provided is not None else provided_distributions()) - {_norm(m["name"])}
-        clash = sorted(set(site_distributions(tmp / "site")) & app_has)
+        # A pack is built without what the app provided then; a later SFS may
+        # provide more. The same version is the same code, whichever loads.
+        app_has = provided if provided is not None else provided_distributions()
+        clash = [f"{n} {v} (SFS has {app_has[n]})" for n, v in sorted(site_distributions(tmp / "site").items())
+                 if n in app_has and app_has[n] != v and n != _norm(m["name"])]
         if clash:
-            raise PackError(f"it contains {', '.join(clash)}, which SFS itself provides; packs must use the app's")
+            raise PackError(f"it brings its own {', '.join(clash)}; packs must use the app's. "
+                            "Install a version of this plugin built for this SFS")
         other = pack_clashes(m["id"], site_distributions(tmp / "site"))
         if other:
             raise PackError(f"{m['name']} {m['version']} needs " + "; ".join(other)

@@ -243,6 +243,15 @@ def test_a_pack_of_a_bundled_plugin_carries_the_plugin_itself(env):
     assert store.install_zip(z, "1.39", provided={"sfs-packtest": "0.0.1", "pandas": "3"})["version"] == "0.2.0"
 
 
+def test_a_library_the_app_now_ships_too_is_fine_at_the_same_version(env, monkeypatch):
+    """2.7's app gained attrs, which the published OneLake pack carries."""
+    z = build(env, plugin_src(env["tmp"], version="0.2.0"))
+    monkeypatch.setattr(store, "site_distributions", lambda _site: {"attrs": "26.1.0", "sfs-packtest": "0.2.0"})
+    with pytest.raises(store.PackError, match=r"attrs 26\.1\.0 \(SFS has 25\.0\)"):
+        store.install_zip(z, "1.39", provided={"attrs": "25.0"})
+    assert store.install_zip(z, "1.39", provided={"attrs": "26.1.0"})["version"] == "0.2.0"
+
+
 def test_a_newer_pack_replaces_the_bundled_plugin_an_older_one_doesnt(env):
     store.install_zip(build(env, plugin_src(env["tmp"], version="0.2.0")), "1.39")
     assert store.load_all(api_factory, "1.39", {"packtest": "0.1.0"}) == {"packtest"}
