@@ -526,6 +526,12 @@ Toggle the active provider with one click; the AgentBox shows which provider gen
 
 ---
 
+## Live editing, and agents building flows (MCP)
+
+Everyone with a project open works on the same copy of it: an edit in one tab appears in the others within a second, and so does what an agent changes. **Save** works as before: it writes the project file, which is what schedules run. **● Unsaved** next to it means there are changes since the last save, yours or anyone's. They're kept on the server, so closing or reloading the page doesn't drop them; click it to go back to the saved version.
+
+An MCP-capable agent (Claude Code, Codex, a local model) can build, edit and run flows while you watch, and you can edit at the same time: a node someone is working on is locked for the other, and a change of yours that can't be applied stays on screen until you decide. It asks before running anything that writes outside SFS, and it can't save. Setup and a two-minute demo: [mcp/README.md](mcp/README.md).
+
 ## Reports & Explore
 
 **Explore node** — no code. Connect it, run the flow, then click **Open in Explore** on the node (or in its panel). It opens the node's output from the last run in the Explore view below. Before v1.22 this node published a PyGWalker explorer to the report viewer; reports published that way still show in the viewer as a plain table.

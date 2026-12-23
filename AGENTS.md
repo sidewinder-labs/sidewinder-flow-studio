@@ -108,6 +108,19 @@ Connection names are the portable reference — a node field of type
 get_engine / get_storage / fast_read / fast_write(df, name) — and imports
 rewrite exactly those when a connection is mapped to another name.
 
+## Changing flows: the operation log and MCP
+
+Never write a flow file, or `project_service.save_project`, to change a flow
+someone may have open. Apply operations with `app/services/flow_ops.apply(pid,
+[op(flow_id, type, payload, expected_version)], actor)`: they go to the
+project's working copy, are logged, and show on every open canvas. Saving the
+working copy to the file is the person's Save; schedules run the file. The
+browser does the same through `frontend/src/live`: change the store as usual and
+the difference is sent. Rules, file formats and locks: docs/mcp/ARCHITECTURE.md.
+
+SFS is itself an MCP server (`/mcp`, or `sfs mcp` over stdio): agents outside
+this repository should build and run flows with those tools (docs/mcp/README.md).
+
 ## Engines are pluggable (registry)
 
 Engines may also declare `params` — form fields (string, number, boolean, select,
