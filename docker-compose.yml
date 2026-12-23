@@ -31,6 +31,10 @@ services:
       # off; only do that behind a proxy that does its own sign-in.
       SFS_PASSWORD: "${SFS_PASSWORD:-}"
       SFS_AUTH: "${SFS_AUTH:-password}"
+      # Agents (MCP, docs/mcp/README.md): host names /mcp answers to where
+      # sign-in is off, and how long an agent's change locks a node
+      SFS_MCP_ALLOWED_HOSTS: "${SFS_MCP_ALLOWED_HOSTS:-}"
+      SFS_AGENT_LOCK_SECONDS: "${SFS_AGENT_LOCK_SECONDS:-10}"
       # Plugin packs installed at startup (see .env.docker): from the catalog,
       # and/or from signed pack files in a folder (offline servers)
       SFS_INSTALL_PACKS: "${SFS_INSTALL_PACKS:-}"
