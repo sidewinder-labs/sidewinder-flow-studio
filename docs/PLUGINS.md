@@ -326,9 +326,9 @@ def register(api):
 ```
 
 The code runs like any Chart node code: `df`, `df2`, … and `dfs` hold the
-inputs, and it sets `result` or draws with matplotlib. Inputs arrive ordered by
-parent node id, which users don't control, so a template that takes several
-inputs should identify each by its columns. Keep templates as `.py` files in
+inputs, and it sets `result` or draws with matplotlib. Inputs arrive in the
+order the user connected them, so a template that takes several inputs should
+identify each by its columns. Keep templates as `.py` files in
 your package (read them with `importlib.resources`) so they can be linted and
 tested. An unknown `kind` raises `ValueError`; a duplicate name is ignored
 with a warning. Guard the call with `hasattr(api, "register_template")` if

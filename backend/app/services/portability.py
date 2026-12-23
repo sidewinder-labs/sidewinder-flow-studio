@@ -227,6 +227,12 @@ def _fresh_ids(flow: dict) -> dict:
         if isinstance(n.get("parentNode"), str):
             n["parentNode"] = ids.get(n["parentNode"], n["parentNode"])
         n["data"] = remap(n.get("data") or {})
+    # New ids sort differently: write down which input is df, df2… first
+    from app.engine.executor import input_order
+    position: dict = {}
+    for e in sorted(f.get("edges") or [], key=input_order):
+        position[e.get("target")] = position.get(e.get("target"), 0) + 1
+        e["data"] = {**(e.get("data") or {}), "order": position[e.get("target")]}
     for e in f.get("edges") or []:
         e["id"] = str(uuid.uuid4())
         e["source"] = ids.get(e.get("source"), e.get("source"))

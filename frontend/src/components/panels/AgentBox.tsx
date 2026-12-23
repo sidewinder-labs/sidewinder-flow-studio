@@ -8,6 +8,7 @@
 import { useState } from 'react'
 import { Sparkles, Loader2, Check, X, ArrowRight } from 'lucide-react'
 import { useStore } from '@/store'
+import { inputEdges } from '@/live/inputs'
 import { api } from '@/utils/api'
 
 interface AgentBoxProps {
@@ -22,8 +23,7 @@ function findUpstreamNodeId(nodeId: string): string | undefined {
   const { activeProject, activeFlowId } = useStore.getState()
   const flow = activeProject?.flows.find((f) => f.id === activeFlowId)
   if (!flow) return undefined
-  const edge = (flow.edges as any[]).find((e) => e.target === nodeId)
-  return edge?.source
+  return inputEdges(flow.edges as any[], nodeId)[0]?.source
 }
 
 export function AgentBox({ nodeId, nodeType, engine = 'pandas', onInsert }: AgentBoxProps) {

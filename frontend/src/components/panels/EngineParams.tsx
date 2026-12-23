@@ -13,6 +13,7 @@
  */
 import { useEffect, useState } from 'react'
 import { useStore } from '@/store'
+import { inputEdges } from '@/live/inputs'
 import { api } from '@/utils/api'
 import { useConnectionTypes } from '@/utils/engines'
 
@@ -64,9 +65,7 @@ export function EngineParams({ params, data, nodeId, onChange }: Props) {
   useEffect(() => {
     if (!needsColumns || !activeProject?.id || !activeFlowId) return
     const flow = activeProject.flows.find((f) => f.id === activeFlowId)
-    const parent = ((flow?.edges as any[]) ?? [])
-      .filter((e) => e.target === nodeId)
-      .sort((a, b) => String(a.source).localeCompare(String(b.source)))[0]
+    const parent = inputEdges(flow?.edges as any[], nodeId)[0]
     if (!parent) { setColumns([]); return }
     api.frameColumns(activeProject.id, parent.source)
       .then((r) => setColumns(r.columns ?? []))

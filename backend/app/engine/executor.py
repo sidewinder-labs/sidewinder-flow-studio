@@ -61,8 +61,18 @@ def topological_sort(nodes: list[dict], edges: list[dict]) -> list[str]:
     return order
 
 
+def input_order(edge: dict) -> tuple[int, str]:
+    """Sort key for a node's incoming edges: the order they were connected in,
+    stored as data.order. Edges from before it was stored come first, by id,
+    which is the order their saved flows always ran in. The canvas uses the
+    same rule (frontend/src/live/inputs.ts)."""
+    order = (edge.get("data") or {}).get("order")
+    return (order if type(order) is int else 0, str(edge.get("id", "")))
+
+
 def parents_of(node_id: str, edges: list[dict]) -> list[str]:
-    return [e["source"] for e in edges if e["target"] == node_id]
+    """The nodes connected into `node_id`, in input order: df, df2, df3…"""
+    return [e["source"] for e in sorted((e for e in edges if e["target"] == node_id), key=input_order)]
 
 
 def _parallel_enabled() -> bool:

@@ -4,6 +4,7 @@ import { askLeftBehind } from '@/components/persist/LeftBehindDialog'
 import { api } from '@/utils/api'
 import { fromSaved } from '@/components/canvas/saved'
 import { applyOp, patchNode, type OpItem } from '@/live/flowDiff'
+import { fixOrder } from '@/live/inputs'
 import { flushLive, isLive, markSaved, serverFlows, startLive, stopLive, touchLive, useLive } from '@/live/live'
 
 // ── Canvas sync callbacks ─────────────────────────────────────────────────────
@@ -494,8 +495,11 @@ export const useStore = create<AppState>((set, get) => ({
     }
 
     // Rewire: source→existing-targets becomes source→stop→existing-targets
-    const outgoing = currentEdges.filter((e: any) => e.source === sourceNodeId)
-    const others   = currentEdges.filter((e: any) => e.source !== sourceNodeId)
+    // The new edges take the old ones' place among each target's inputs
+    const ordered = currentEdges.filter((e: any) => e.source === sourceNodeId)
+      .reduce((es: any[], e: any) => fixOrder(es, e.target), currentEdges)
+    const outgoing = ordered.filter((e: any) => e.source === sourceNodeId)
+    const others   = ordered.filter((e: any) => e.source !== sourceNodeId)
     const newEdges = [
       ...others,
       { id: crypto.randomUUID(), source: sourceNodeId, target: newNodeId, type: 'default' },

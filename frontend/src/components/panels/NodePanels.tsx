@@ -23,6 +23,7 @@ import { useInsertTarget } from '@/components/help/insert'
 import { openHelp } from '@/components/help/HelpPanel'
 import { useTheme, monacoTheme } from '@/hooks/useTheme'
 import { useDatabaseTypes } from '@/utils/engines'
+import { inputEdges, inputName } from '@/live/inputs'
 import { FlowStateBox } from './FlowStateBox'
 
 const EDITOR_OPTS = {
@@ -392,17 +393,13 @@ export function ProcessorPanel({ nodeId }: { nodeId: string }) {
     }
   }
 
-  // Which variables will this node receive? First parent → df, then df2, df3, …
-  // (matches the executor's multi-input convention). Shown so you know the names
+  // Which variables will this node receive? Shown so you know the names
   // available before writing code — and which one to reassign (`df = ...`).
   const inputVars: { name: string; from: string }[] = (() => {
-    const incoming = ((flow?.edges as any[]) ?? [])
-      .filter((e) => e.target === nodeId)
-      .sort((a, b) => String(a.source).localeCompare(String(b.source)))
-    return incoming.map((e, i) => {
+    return inputEdges(flow?.edges as any[], nodeId).map((e, i) => {
       const parent = (flow?.nodes as any[])?.find((n) => n.id === e.source)
       return {
-        name: i === 0 ? 'df' : `df${i + 1}`,
+        name: inputName(i),
         from: parent?.data?.label ?? parent?.type ?? 'source',
       }
     })
@@ -550,7 +547,7 @@ export function ProcessorPanel({ nodeId }: { nodeId: string }) {
           engineLabel={engineSpec.label}
           data={data}
           projectId={activeProject?.id}
-          parentIds={((flow?.edges as any[]) ?? []).filter((e) => e.target === nodeId).map((e) => e.source)}
+          parentIds={inputEdges(flow?.edges as any[], nodeId).map((e) => e.source)}
           onConvert={(generated) => {
             setCode(generated)
             setEngine('pandas')
@@ -559,7 +556,7 @@ export function ProcessorPanel({ nodeId }: { nodeId: string }) {
         />
       )}
 
-      <InputSize parentIds={((flow?.edges as any[]) ?? []).filter((e) => e.target === nodeId).map((e) => e.source)}
+      <InputSize parentIds={inputEdges(flow?.edges as any[], nodeId).map((e) => e.source)}
                  loadsWhole={(engineSpec?.input_mode ?? 'pandas') === 'pandas'} />
 
       <div className="flex-1 flex flex-col min-h-[360px]">

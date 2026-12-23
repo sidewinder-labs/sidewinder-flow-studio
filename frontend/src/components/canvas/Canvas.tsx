@@ -19,6 +19,7 @@ import { ContextMenu }   from './ContextMenu'
 import { useStore, registerCanvasCallbacks, unregisterCanvasCallbacks } from '@/store'
 import { useTheme } from '@/hooks/useTheme'
 import { useLive } from '@/live/live'
+import { lastInput } from '@/live/inputs'
 
 const NODE_TYPES = {
   trigger:   TriggerNode,
@@ -134,7 +135,7 @@ function CanvasInner({ flowId }: CanvasInnerProps) {
 
   const onConnect = useCallback((c: Connection) => {
     setEdges((prev) => {
-      const newEdges = addEdge({ ...c, type: 'default' }, prev)
+      const newEdges = addEdge({ ...c, type: 'default', data: lastInput(prev, c.target) }, prev)
       updateFlowCanvas(flowId, savedNodes(nodesRef.current), newEdges)
       return newEdges
     })

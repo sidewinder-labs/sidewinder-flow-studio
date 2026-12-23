@@ -186,6 +186,8 @@ processes all three at once.
 
 A processor can have several upstream nodes. The first is `df`, the rest are `df2`, `df3`, … and `dfs` is the list of all of them. Run three branches in parallel, then merge.
 
+The order is the one you connected them in, and it stays the same when you save, reopen or export the flow. The node's properties list which input is which, and so do the labels on the lines after a run. To change it, delete the connections and draw them again in the order you want. (Before 2.7 the order could change when a new flow was saved; flows saved then keep the order they have been running in.)
+
 **pandas — join:**
 ```python
 df = df.merge(df2, left_on='employee_id', right_on='id', how='left')   # salary ⋈ employee

@@ -346,12 +346,11 @@ def build(version: str = "") -> MCPServer:
                 if from_node == to_node or from_node in descendants_of(to_node, f["edges"]):
                     raise Refused("invalid", "That would make a loop: data already flows from "
                                              f"'{_title(b)}' to '{_title(a)}'.")
-                # Ids sort in the order they were connected, so the order of
-                # the inputs survives saving (files keep edges sorted by id)
-                k = sum(1 for e in f["edges"] if e["target"] == to_node)
+                from app.engine.executor import input_order
+                last = max((input_order(e)[0] for e in f["edges"] if e["target"] == to_node), default=0)
                 _apply(p["id"], [flow_ops.op(flow_id, "edge_added", {"edge": {
-                    "id": f"e-{to_node}-{k:03d}-{uuid.uuid4().hex[:6]}", "source": from_node, "target": to_node,
-                    "type": "default"}})], actor)
+                    "id": f"e-{uuid.uuid4().hex[:12]}", "source": from_node, "target": to_node,
+                    "type": "default", "data": {"order": last + 1}}})], actor)
                 _, f = _find(flow_id)
             inputs = _inputs(f, to_node)
             return (f"'{_title(a)}' → '{_title(b)}'. Inputs of '{_title(b)}': "

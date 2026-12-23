@@ -191,6 +191,7 @@ async def build_flow(body: BuildFlowRequest, db: AsyncSession = Depends(get_db))
     )
     from app.services.connection_service import list_connections
 
+    from app.engine.executor import parents_of
     flow = body.flow_state
     nodes = {n["id"]: n for n in flow.get("nodes", [])}
     edges = flow.get("edges", [])
@@ -203,13 +204,11 @@ async def build_flow(body: BuildFlowRequest, db: AsyncSession = Depends(get_db))
     from collections import defaultdict, deque
     indeg: dict = defaultdict(int)
     children: dict = defaultdict(list)
-    parents: dict = defaultdict(list)
     for e in edges:
         s_, t_ = e.get("source"), e.get("target")
         if s_ in nodes and t_ in nodes:
             indeg[t_] += 1
             children[s_].append(t_)
-            parents[t_].append(s_)
     q = deque([nid for nid in nodes if indeg[nid] == 0])
     order = []
     while q:
@@ -235,7 +234,7 @@ async def build_flow(body: BuildFlowRequest, db: AsyncSession = Depends(get_db))
         spec = _spec_text(kind, d)
 
         # Upstream context: parsed/declared columns from AI parents (or unknown)
-        up_cols = [known_cols.get(p) for p in parents.get(nid, [])]
+        up_cols = [known_cols.get(p) for p in parents_of(nid, edges)]          # df, df2…
         up_cols = [c for c in up_cols if c]
         upstream_ctx = (
             f"Upstream output columns: {'; '.join(up_cols)}" if up_cols
