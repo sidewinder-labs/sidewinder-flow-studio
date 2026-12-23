@@ -61,8 +61,18 @@ def topological_sort(nodes: list[dict], edges: list[dict]) -> list[str]:
     return order
 
 
+def input_order(edge: dict) -> tuple[int, str]:
+    """Sort key for a node's incoming edges: the order they were connected in,
+    stored as data.order. Edges from before it was stored come first, by id,
+    which is the order their saved flows always ran in. The canvas uses the
+    same rule (frontend/src/live/inputs.ts)."""
+    order = (edge.get("data") or {}).get("order")
+    return (order if type(order) is int else 0, str(edge.get("id", "")))
+
+
 def parents_of(node_id: str, edges: list[dict]) -> list[str]:
-    return [e["source"] for e in edges if e["target"] == node_id]
+    """The nodes connected into `node_id`, in input order: df, df2, df3…"""
+    return [e["source"] for e in sorted((e for e in edges if e["target"] == node_id), key=input_order)]
 
 
 def _parallel_enabled() -> bool:
@@ -1329,8 +1339,10 @@ async def _execute_flow(
     connection_cargs: dict[str, dict] | None = None,
     connection_write_options: dict[str, dict] | None = None,
     retry_of: list[dict] | None = None,
+    only_nodes: set[str] | None = None,
 ) -> list[dict]:
-    """retry_of: the results of the previous attempt of this run. Only what
+    """only_nodes: run just these; the rest is skipped and its cached output
+    is used as input. retry_of: the results of the previous attempt of this run. Only what
     didn't succeed runs again: nodes that succeeded are skipped (their cached
     output feeds the rest), and the branches their Routers and Stops ruled
     out stay blocked."""
@@ -1366,7 +1378,9 @@ async def _execute_flow(
     # When running "from here", scope execution to start_from_node + its descendants.
     # Everything else is skipped (their cached frames are reused as inputs).
     run_scope: set[str] | None = None
-    if start_from_node:
+    if only_nodes is not None:
+        run_scope = set(only_nodes)
+    elif start_from_node:
         run_scope = {start_from_node} | descendants_of(start_from_node, edges)
     elif retry_of:
         done = {r["node_id"] for r in retry_of if r.get("status") in ("ok", "stopped")}

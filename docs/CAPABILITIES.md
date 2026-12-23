@@ -186,6 +186,8 @@ processes all three at once.
 
 A processor can have several upstream nodes. The first is `df`, the rest are `df2`, `df3`, … and `dfs` is the list of all of them. Run three branches in parallel, then merge.
 
+The order is the one you connected them in, and it stays the same when you save, reopen or export the flow. The node's properties list which input is which, and so do the labels on the lines after a run. To change it, delete the connections and draw them again in the order you want. (Before 2.7 the order could change when a new flow was saved; flows saved then keep the order they have been running in.)
+
 **pandas — join:**
 ```python
 df = df.merge(df2, left_on='employee_id', right_on='id', how='left')   # salary ⋈ employee
@@ -525,6 +527,12 @@ Configure providers in the UI (keys encrypted at rest). Two-tier setup works nic
 Toggle the active provider with one click; the AgentBox shows which provider generated each snippet. Also supports a legacy `ANTHROPIC_API_KEY` in `.env` as a fallback.
 
 ---
+
+## Live editing, and agents building flows (MCP)
+
+Everyone with a project open works on the same copy of it: an edit in one tab appears in the others within a second, and so does what an agent changes. **Save** works as before: it writes the project file, which is what schedules run. **● Unsaved** next to it means there are changes since the last save, yours or anyone's. They're kept on the server, so closing or reloading the page doesn't drop them; click it to go back to the saved version.
+
+An MCP-capable agent (Claude Code, Codex, a local model) can build, edit and run flows while you watch, and you can edit at the same time: a node someone is working on is locked for the other, and a change of yours that can't be applied stays on screen until you decide. It asks before running anything that writes outside SFS, and it can't save. Setup and a two-minute demo: [mcp/README.md](mcp/README.md).
 
 ## Reports & Explore
 

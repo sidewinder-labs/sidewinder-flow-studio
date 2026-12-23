@@ -1,5 +1,6 @@
 import { EdgeProps, getBezierPath, EdgeLabelRenderer } from '@xyflow/react'
 import { useStore } from '@/store'
+import { inputEdges, inputName } from '@/live/inputs'
 
 export function FlowEdge({
   id, sourceX, sourceY, targetX, targetY,
@@ -30,18 +31,12 @@ export function FlowEdge({
   const isRunning = sourceState?.status === 'running'
 
   // Which variable name does this edge's data arrive as, in the target node?
-  // Convention: first incoming edge → `df`, second → `df2`, third → `df3`, …
-  // (matches the executor). Only meaningful for nodes that consume a frame.
+  // Only meaningful for nodes that consume a frame.
   const targetNode = (flow?.nodes as any[])?.find((n) => n.id === target)
   const consumesFrame = targetNode && !['trigger', 'annotation'].includes(targetNode.type)
   let varName = ''
   if (consumesFrame) {
-    const incoming = (flow?.edges as any[])
-      ?.filter((e) => e.target === target)
-      // stable order by source node id so numbering is deterministic
-      .sort((a, b) => String(a.source).localeCompare(String(b.source))) ?? []
-    const idx = incoming.findIndex((e) => e.source === source)
-    varName = idx <= 0 ? 'df' : `df${idx + 1}`
+    varName = inputName(Math.max(0, inputEdges(flow?.edges as any[], target).findIndex((e) => e.id === id)))
   }
 
   // Edge colour logic (theme variables, tailwind.config.js)

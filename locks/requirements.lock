@@ -21,6 +21,9 @@ annotated-types==0.8.0
 anyio==4.16.0
     # via
     #   httpx
+    #   httpx2
+    #   mcp
+    #   sse-starlette
     #   starlette
     #   watchfiles
 apscheduler==3.11.3
@@ -34,7 +37,10 @@ asynch==0.4.0
 atpublic==9.0.0
     # via ibis-framework
 attrs==26.1.0
-    # via aiohttp
+    # via
+    #   aiohttp
+    #   jsonschema
+    #   referencing
 azure-core==1.41.0
     # via
     #   adlfs
@@ -157,21 +163,29 @@ gw-dsl-parser==0.1.49.1
 h11==0.16.0
     # via
     #   httpcore
+    #   httpcore2
     #   uvicorn
 httpcore==1.0.9
     # via httpx
+httpcore2==2.18.1 ; sys_platform != 'emscripten'
+    # via httpx2
 httptools==0.9.0
     # via uvicorn
 httpx==0.28.1
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   sfs-plugin-powerbi (plugins/sfs-plugin-powerbi/pyproject.toml)
+httpx2==2.18.1
+    # via mcp
+httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
+    # via httpx2
 ibis-framework==12.0.0
     # via flow-studio-backend (backend/pyproject.toml)
 idna==3.20
     # via
     #   anyio
     #   httpx
+    #   httpx2
     #   requests
     #   yarl
 ijson==3.6.0
@@ -182,6 +196,10 @@ isodate==0.7.2
     # via azure-storage-blob
 joblib==1.6.0
     # via scikit-learn
+jsonschema==4.26.0
+    # via mcp
+jsonschema-specifications==2025.9.1
+    # via jsonschema
 kiwisolver==1.5.1
     # via matplotlib
 lmfit==1.3.4
@@ -199,6 +217,10 @@ matplotlib==3.11.2
     #   flow-studio-backend (backend/pyproject.toml)
     #   sfs-plugin-curvefit (plugins/sfs-plugin-curvefit/pyproject.toml)
     #   seaborn
+mcp==2.4.1
+    # via flow-studio-backend (backend/pyproject.toml)
+mcp-types==2.4.1
+    # via mcp
 mdurl==0.1.2
     # via markdown-it-py
 mdxpy==1.3.2
@@ -240,6 +262,7 @@ opentelemetry-api==1.45.2
     # via
     #   fastapi
     #   google-api-core
+    #   mcp
 oracledb==26.1.0
     # via sfs-plugin-connector-oracle (plugins/sfs-plugin-connector-oracle/pyproject.toml)
 orjson==3.13.0 ; platform_python_implementation != 'PyPy'
@@ -314,6 +337,8 @@ pydantic==2.14.3
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   fastapi
+    #   mcp
+    #   mcp-types
     #   pydantic-settings
     #   pyiceberg
 pydantic-core==2.50.4
@@ -335,6 +360,7 @@ pyinstaller-hooks-contrib==2026.9
 pyjwt==2.15.1
     # via
     #   databricks-sql-connector
+    #   mcp
     #   msal
 pymysql==1.2.3
     # via flow-studio-backend (backend/pyproject.toml)
@@ -382,7 +408,9 @@ python-dotenv==1.2.4
     #   pydantic-settings
     #   uvicorn
 python-multipart==0.0.33
-    # via flow-studio-backend (backend/pyproject.toml)
+    # via
+    #   flow-studio-backend (backend/pyproject.toml)
+    #   mcp
 pytz==2026.6
     # via
     #   clickhouse-driver
@@ -390,11 +418,17 @@ pytz==2026.6
     #   tm1py
     #   trino
 pywin32==312 ; sys_platform == 'win32'
-    # via pypiwin32
+    # via
+    #   mcp
+    #   pypiwin32
 pywin32-ctypes==0.2.3 ; sys_platform == 'win32'
     # via pyinstaller
 pyyaml==6.0.3
     # via uvicorn
+referencing==0.37.0
+    # via
+    #   jsonschema
+    #   jsonschema-specifications
 requests==2.34.2
     # via
     #   azure-core
@@ -412,6 +446,10 @@ requests-negotiate-sspi==0.5.2 ; sys_platform == 'win32'
     # via tm1py
 rich==15.0.0
     # via pyiceberg
+rpds-py==2026.9.1
+    # via
+    #   jsonschema
+    #   referencing
 scikit-learn==1.9.1
     # via sfs-plugin-sklearn (plugins/sfs-plugin-sklearn/pyproject.toml)
 scipy==1.18.1
@@ -449,8 +487,13 @@ sqlglot==30.30.0
     # via
     #   flow-studio-backend (backend/pyproject.toml)
     #   ibis-framework
+sse-starlette==4.0.1
+    # via mcp
 starlette==1.10.0
-    # via fastapi
+    # via
+    #   fastapi
+    #   mcp
+    #   sse-starlette
 strictyaml==1.7.3
     # via pyiceberg
 sympy==1.14.0
@@ -469,6 +512,10 @@ toolz==1.2.0
     # via ibis-framework
 trino==0.340.0
     # via sfs-plugin-connector-trino (plugins/sfs-plugin-connector-trino/pyproject.toml)
+truststore==0.10.5 ; sys_platform != 'emscripten'
+    # via
+    #   httpcore2
+    #   httpx2
 typing-extensions==4.16.0
     # via
     #   anyio
@@ -478,6 +525,8 @@ typing-extensions==4.16.0
     #   fastapi
     #   grpcio
     #   ibis-framework
+    #   mcp
+    #   mcp-types
     #   opentelemetry-api
     #   oracledb
     #   pydantic
@@ -488,6 +537,7 @@ typing-extensions==4.16.0
 typing-inspection==0.4.5
     # via
     #   fastapi
+    #   mcp
     #   pydantic
     #   pydantic-settings
 tzdata==2026.6
@@ -512,7 +562,9 @@ urllib3==2.8.0
     #   databricks-sql-connector
     #   requests
 uvicorn==0.54.0
-    # via flow-studio-backend (backend/pyproject.toml)
+    # via
+    #   flow-studio-backend (backend/pyproject.toml)
+    #   mcp
 uvloop==0.23.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'
     # via uvicorn
 wasmtime==50.0.1

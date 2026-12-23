@@ -3,6 +3,8 @@ import { useStore } from '@/store'
 import { TriggerPanel, ProcessorPanel, StopPanel, ChartOutPanel, TableOutPanel, ExplorePanel, ReportPanel , RouterPanel} from './NodePanels'
 import { AiStartPanel, AiStepPanel, AiEndPanel } from './AiNotePanels'
 import { OutputPanel }  from './OutputPanel'
+import { NodeLiveBanner } from './NodeLiveBanner'
+import { editingNode, releaseNode, useLive } from '@/live/live'
 import { ImportsPanel } from './ImportsPanel'
 import { MetadataPanel } from './MetadataPanel'
 import { Settings2, FileCode2, BarChart3, Database, PanelRightClose, PanelRightOpen } from 'lucide-react'
@@ -54,6 +56,23 @@ function NodeProperties({ nodeId }: { nodeId: string }) {
     )
     default: return <div className="p-4 text-xs text-muted">Unknown node type: {node.type}</div>
   }
+}
+
+/** A node's properties, with who else is on it. Typing here locks the node, so
+ *  agents wait; a change by someone else shows at once. */
+function LiveNodeProperties({ nodeId }: { nodeId: string }) {
+  const flowId = useStore((s) => s.activeFlowId)
+  const rev = useLive((s) => s.rev[nodeId] ?? 0)
+  useEffect(() => releaseNode, [nodeId])
+  if (!flowId) return null
+  const typing = () => editingNode(flowId, nodeId)
+  return (
+    <div className="h-full flex flex-col" onKeyDownCapture={typing} onPasteCapture={typing} onChangeCapture={typing}
+         onBlurCapture={(e) => { if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) releaseNode() }}>
+      <NodeLiveBanner flowId={flowId} nodeId={nodeId} />
+      <div className="flex-1 min-h-0" key={rev}><NodeProperties nodeId={nodeId} /></div>
+    </div>
+  )
 }
 
 export function Sidebar() {
@@ -177,7 +196,7 @@ export function Sidebar() {
       <div className="flex-1 overflow-y-auto min-h-0">
         {sidebarTab === 'properties' ? (
           selectedNodeId ? (
-            <NodeProperties nodeId={selectedNodeId} />
+            <LiveNodeProperties key={selectedNodeId} nodeId={selectedNodeId} />
           ) : (
             <div className="p-4 text-xs text-muted italic">
               Click a node on the canvas to configure it.

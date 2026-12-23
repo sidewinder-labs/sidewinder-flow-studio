@@ -2,6 +2,10 @@ import { create } from 'zustand'
 import type { Project, Connection, Variable, FlowMeta, NodeExecState, WsEvent, ExploreSource } from '@/types'
 import { askLeftBehind } from '@/components/persist/LeftBehindDialog'
 import { api } from '@/utils/api'
+import { fromSaved } from '@/components/canvas/saved'
+import { applyOp, patchNode, type OpItem } from '@/live/flowDiff'
+import { fixOrder } from '@/live/inputs'
+import { flushLive, isLive, markSaved, serverFlows, startLive, stopLive, touchLive, useLive } from '@/live/live'
 
 // ── Canvas sync callbacks ─────────────────────────────────────────────────────
 // These are registered by the Canvas component so operations from outside
@@ -52,6 +56,43 @@ export function waitForCanvasNode(id: string, timeoutMs = 2000): Promise<void> {
 // Legacy — kept for compatibility, now uses the full callbacks
 export function registerCanvasNodeUpdater(fn: (nodeId: string, data: object) => void) {}
 export function unregisterCanvasNodeUpdater() {}
+
+// ── Live editing (src/live) ───────────────────────────────────────────────────
+
+/** The flows on screen: the store's, with the open canvas as it is now. */
+function flowsOnScreen(): any[] {
+  const { activeProject, activeFlowId } = useStore.getState()
+  return (activeProject?.flows ?? []).map((f) =>
+    (_getNodes && _getEdges && f.id === activeFlowId ? { ...f, nodes: _getNodes(), edges: _getEdges() } : f))
+}
+
+/** Someone else's change (an agent, another tab), into the canvas and the store. */
+function applyRemote(op: OpItem) {
+  const { activeProject, activeFlowId } = useStore.getState()
+  if (!activeProject) return
+  const p = op.payload
+  if (op.flow_id === activeFlowId) {
+    if (op.type === 'node_added') _setNodes?.((ns) => (ns.some((n) => n.id === p.node.id) ? ns : [...ns, fromSaved(p.node)]))
+    if (op.type === 'node_updated') _setNodes?.((ns) => ns.map((n) => (n.id === p.node_id
+      ? (p.fields?.style ? fromSaved(patchNode(n, p)) : patchNode(n, p)) : n)))
+    if (op.type === 'node_removed') {
+      _setNodes?.((ns) => ns.filter((n) => n.id !== p.node_id))
+      _setEdges?.((es) => es.filter((e) => e.source !== p.node_id && e.target !== p.node_id))
+    }
+    if (op.type === 'edge_added') _setEdges?.((es) => [...es.filter((e) => e.id !== p.edge.id), p.edge])
+    if (op.type === 'edge_removed') _setEdges?.((es) => es.filter((e) => e.id !== p.edge_id))
+  }
+  useStore.setState((s) => {
+    if (!s.activeProject) return {}
+    const flows = applyOp(s.activeProject.flows, op) as FlowMeta[]
+    const gone = !flows.some((f) => f.id === s.activeFlowId)
+    const lost = op.type === 'node_removed' && s.selectedNodeId === p.node_id
+    return {
+      activeProject: { ...s.activeProject, flows },
+      ...(gone ? { activeFlowId: flows[0]?.id ?? null, selectedNodeId: null } : lost ? { selectedNodeId: null } : {}),
+    }
+  })
+}
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -154,19 +195,22 @@ export const useStore = create<AppState>((set, get) => ({
   loadProjects: async () => set({ projects: await api.projects.list() }),
 
   openProject: async (id) => {
-    const project = await api.projects.get(id)
-    set({ activeProject: project, activeFlowId: project.flows[0]?.id ?? null, execState: {} })
+    if (isLive()) await flushLive().catch(() => {})
+    const { seq, versions, locks, unsaved, ...project } = await api.projects.live(id)
+    stopLive()
+    set({ activeProject: project, activeFlowId: project.flows[0]?.id ?? null, selectedNodeId: null, execState: {}, running: false })
+    startLive(id, { seq, versions, locks, unsaved, flows: project.flows }, { local: flowsOnScreen, apply: applyRemote })
   },
 
-  closeProject: () => set({ activeProject: null, activeFlowId: null, execState: {} }),
+  closeProject: () => {
+    const done = () => { stopLive(); set({ activeProject: null, activeFlowId: null, execState: {} }) }
+    flushLive().then(done, done)
+  },
 
   createProject: async (name, description) => {
     const project = await api.projects.create(name, description)
-    set((s) => ({
-      projects: [...s.projects, project],
-      activeProject: project,
-      activeFlowId: project.flows[0]?.id ?? null,
-    }))
+    set((s) => ({ projects: [...s.projects, project] }))
+    await get().openProject(project.id)
   },
 
   saveProject: async (opts) => {
@@ -194,8 +238,17 @@ export const useStore = create<AppState>((set, get) => ({
         drop_reports = answer.reports
       }
     }
-    const saved = await api.projects.save(id, { flows, name, ...(drop_tables.length ? { drop_tables } : {}),
+    // The server saves its working copy, which holds everyone's edits; make
+    // sure it has this tab's first
+    await flushLive()
+    const held = Object.values(useLive.getState().holds)
+    if (held.length && opts?.ask) {
+      const names = held.map((h) => (flows.find((f) => f.id === h.flowId)?.nodes as any[])?.find((n) => n.id === h.nodeId)?.data?.label ?? h.nodeId)
+      if (!window.confirm(`Your changes to ${names.join(', ')} aren't applied yet (select the node to decide) and won't be saved.\n\nSave everything else?`)) return
+    }
+    const saved = await api.projects.save(id, { from_live: true, name, ...(drop_tables.length ? { drop_tables } : {}),
                                                 ...(drop_reports.length ? { drop_reports } : {}) })
+    markSaved(saved.unsaved)
     const refused = [...(saved.persist_refused ?? []).map((r) => `${r.table}: ${r.reason}`),
                      ...(saved.reports_refused ?? []).map((r) => `${r.report}: ${r.reason}`)]
     if (refused.length) window.alert('Saved, but not dropped:\n' + refused.join('\n'))
@@ -204,6 +257,7 @@ export const useStore = create<AppState>((set, get) => ({
   deleteProject: async (id, dropPersisted = false, dropReports = false) => {
     await api.projects.delete(id, dropPersisted, dropReports)
     const { activeProject } = get()
+    if (activeProject?.id === id) stopLive()
     set((s) => ({
       projects: s.projects.filter((p) => p.id !== id),
       ...(activeProject?.id === id ? { activeProject: null, activeFlowId: null } : {}),
@@ -247,13 +301,16 @@ export const useStore = create<AppState>((set, get) => ({
   deleteFlow: async (id, dropPersisted = false, dropReports = false) => {
     const { activeProject, activeFlowId } = get()
     if (!activeProject) return
-    const flows = activeProject.flows.filter((f) => f.id !== id)
+    await flushLive()
     await api.projects.save(activeProject.id, {
-      flows, name: activeProject.name, drop_persisted: dropPersisted, drop_flow_reports: dropReports,
+      flows: serverFlows().filter((f) => f.id !== id), name: activeProject.name, drop_persisted: dropPersisted, drop_flow_reports: dropReports,
     })
+    const now = get().activeProject
+    if (!now) return
+    const flows = now.flows.filter((f) => f.id !== id)
     set({
-      activeProject: { ...activeProject, flows },
-      activeFlowId: activeFlowId === id ? (flows[0]?.id ?? null) : activeFlowId,
+      activeProject: { ...now, flows },
+      activeFlowId: activeFlowId === id ? (flows[0]?.id ?? null) : get().activeFlowId,
     })
   },
 
@@ -438,8 +495,11 @@ export const useStore = create<AppState>((set, get) => ({
     }
 
     // Rewire: source→existing-targets becomes source→stop→existing-targets
-    const outgoing = currentEdges.filter((e: any) => e.source === sourceNodeId)
-    const others   = currentEdges.filter((e: any) => e.source !== sourceNodeId)
+    // The new edges take the old ones' place among each target's inputs
+    const ordered = currentEdges.filter((e: any) => e.source === sourceNodeId)
+      .reduce((es: any[], e: any) => fixOrder(es, e.target), currentEdges)
+    const outgoing = ordered.filter((e: any) => e.source === sourceNodeId)
+    const others   = ordered.filter((e: any) => e.source !== sourceNodeId)
     const newEdges = [
       ...others,
       { id: crypto.randomUUID(), source: sourceNodeId, target: newNodeId, type: 'default' },
@@ -484,6 +544,7 @@ export const useStore = create<AppState>((set, get) => ({
     }
 
     set({ running: true, runError: null, execState: {}, sidebarTab: 'output', sidebarVisible: true })
+    await flushLive().catch(() => {})          // so everyone sees what is running
     try {
       await api.execute.run(activeProject.id, activeFlowId, liveFlow, startFromNode, resumeFromNode)
     } catch (e: any) {
@@ -504,6 +565,9 @@ export const useStore = create<AppState>((set, get) => ({
 
   handleWsEvent: (event) => {
     switch (event.type) {
+      case 'run_started' as any:                // someone else's run (an agent, another tab)
+        set({ running: true, runError: null })
+        break
       case 'node_start':
         set((s) => ({ execState: { ...s.execState, [event.node_id]: { status: 'running' } } }))
         break
@@ -681,3 +745,6 @@ export const useStore = create<AppState>((set, get) => ({
     sidebarVisible: true,
   }),
 }))
+
+// Whatever changed the flows (a panel, the canvas, a menu), the server hears of it
+useStore.subscribe((s, prev) => { if (s.activeProject !== prev.activeProject) touchLive() })

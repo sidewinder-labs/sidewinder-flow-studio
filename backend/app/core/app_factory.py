@@ -3,13 +3,14 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from starlette.routing import Route
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from app.core.config import settings
 from app.core.database import init_db
 from app.scheduler.scheduler import start_scheduler, stop_scheduler
-from app.api import projects, connections, execute, metadata, ws, agent, runs, custom_processors, capabilities, diagnostics, explore, persist, plugins, reports, data
+from app.api import projects, connections, execute, metadata, ws, agent, runs, custom_processors, capabilities, diagnostics, explore, persist, plugins, reports, data, live
 from app.api import function_library
 from app.api import auth as auth_api
 from app.auth.guard import OriginCheck, guard
@@ -73,7 +74,16 @@ async def lifespan(app: FastAPI):
         load_all_schedules()
     except Exception as _exc:                              # noqa: BLE001
         import logging; logging.getLogger("sfs").error("Loading schedules failed: %s", _exc)
-    yield
+    # Agents: the MCP tools at /mcp (docs/mcp/README.md)
+    try:
+        from app.mcp.server import serving
+        _mcp = serving(app.state.mcp, app.version)
+    except Exception as _exc:                              # noqa: BLE001 — SFS works without it
+        import logging; logging.getLogger("sfs").error("The MCP server isn't available: %s", _exc)
+        from contextlib import nullcontext
+        _mcp = nullcontext()
+    async with _mcp:
+        yield
     stop_scheduler()
 
 
@@ -124,6 +134,7 @@ def create_app() -> FastAPI:
     app.add_middleware(OriginCheck)
 
     app.include_router(projects.router, prefix="/api/projects", tags=["projects"], dependencies=[Depends(guard("projects"))])
+    app.include_router(live.router, prefix="/api/projects", tags=["projects"], dependencies=[Depends(guard("projects"))])
     app.include_router(connections.router, prefix="/api/connections", tags=["connections"], dependencies=[Depends(guard("connections"))])
     app.include_router(execute.router, prefix="/api/execute", tags=["execute"], dependencies=[Depends(guard("execute"))])
     app.include_router(metadata.router, prefix="/api/metadata", tags=["metadata"], dependencies=[Depends(guard("metadata"))])
@@ -141,6 +152,9 @@ def create_app() -> FastAPI:
     app.include_router(data.router, prefix="/api/data", tags=["data"], dependencies=[Depends(guard("data"))])
     app.include_router(auth_api.router, prefix="/api/auth", tags=["auth"], dependencies=[Depends(guard("auth"))])
     app.include_router(ws.router,          prefix="/ws",              tags=["websocket"])
+    from app.mcp.endpoint import McpEndpoint
+    app.state.mcp = McpEndpoint()                      # checks sign-in itself
+    app.router.routes.append(Route("/mcp", endpoint=app.state.mcp, include_in_schema=False))
     @app.get(HEALTH_PATH, include_in_schema=False)
     async def health():
         return {"status": "ok"}

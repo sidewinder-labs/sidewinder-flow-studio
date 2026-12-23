@@ -53,7 +53,9 @@ def test_every_api_route_is_guarded_with_a_known_permission(monkeypatch):
 def test_the_websocket_checks_sign_in():
     import inspect
     from app.api import ws
-    assert "authorize_ws" in inspect.getsource(ws.flow_ws)
+    assert "authorize_ws" in inspect.getsource(ws._serve)
+    for endpoint in (ws.flow_ws, ws.project_ws):
+        assert "_serve(" in inspect.getsource(endpoint)
 
 
 def test_reads_and_changes_need_different_permissions(monkeypatch):

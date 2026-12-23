@@ -14,9 +14,12 @@ editing node code, flows, or SFS source.
   a node (`df1`, `tmp`, …) is discarded when the node finishes. To transform
   the output, REASSIGN df: `df = df[df.col == 'A']`.
 - **Multi-input nodes** (processors and chart_out): first parent → `df`,
-  second → `df2`, third → `df3`; `dfs` is the ordered list. Order is a stable
-  sort of parent node ids, which users don't control — when inputs differ in
-  kind, tell them apart by their columns, not their position.
+  second → `df2`, third → `df3`; `dfs` is the ordered list. The order is the
+  one they were connected in, stored on the edge (`data.order`); edges without
+  it (made before 2.7) come first, by id. Always read it with
+  `executor.parents_of` / `frontend/src/live/inputs.ts`, never from the order
+  of the edges list. In reusable code (templates), tell inputs that differ in
+  kind apart by their columns, not their position.
 - Node code is `exec()`-ed in an isolated scope per node. Nothing except `df`
   survives across nodes. Flow-level **imports** and **shared_functions**
   (the "Flow Preamble") are exec-ed into EVERY node's scope first.
@@ -96,7 +99,7 @@ inserted from the function library are COPIES in it; `function_provenance`
 maps each such function name to {library_id, version, hash, inserted_at} so
 updates can be pulled deliberately. A flow never depends on the library.
 Node = { id, type, position, data{ label, code, engine, … } }.
-Edge = { id, source, target }. Only `df` crosses edges (see contract).
+Edge = { id, source, target, data{ order } }. Only `df` crosses edges (see contract).
 Files are canonical (app/services/project_service.py `dumps`): sorted keys,
 nodes and edges sorted by id, whole-pixel positions, no canvas state. An
 unchanged save writes identical bytes. Independent branches therefore run in
@@ -107,6 +110,19 @@ Connection names are the portable reference — a node field of type
 `connection`, `target_connection`, `persist.target`, or a string literal in
 get_engine / get_storage / fast_read / fast_write(df, name) — and imports
 rewrite exactly those when a connection is mapped to another name.
+
+## Changing flows: the operation log and MCP
+
+Never write a flow file, or `project_service.save_project`, to change a flow
+someone may have open. Apply operations with `app/services/flow_ops.apply(pid,
+[op(flow_id, type, payload, expected_version)], actor)`: they go to the
+project's working copy, are logged, and show on every open canvas. Saving the
+working copy to the file is the person's Save; schedules run the file. The
+browser does the same through `frontend/src/live`: change the store as usual and
+the difference is sent. Rules, file formats and locks: docs/mcp/ARCHITECTURE.md.
+
+SFS is itself an MCP server (`/mcp`, or `sfs mcp` over stdio): agents outside
+this repository should build and run flows with those tools (docs/mcp/README.md).
 
 ## Engines are pluggable (registry)
 

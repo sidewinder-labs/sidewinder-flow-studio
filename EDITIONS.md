@@ -34,6 +34,10 @@ These are the complete, genuinely useful free product. Nothing here is crippled.
 - ✅ **Router node** — conditional branching; expressions evaluated against `df`,
   one source handle per branch, untaken branches skipped
 
+- ✅ **Live editing** — open tabs and agents share one working copy; node locks
+- ✅ **MCP server** (docs/mcp/) — agents build, edit and run flows while you watch.
+  (The semantic catalog and metrics served to agents are enterprise, planned)
+
 ### Execution engines (per-processor choice)
 - ✅ **pandas** — full Python
 - ✅ **Polars** — lazy, streaming, Arrow-native

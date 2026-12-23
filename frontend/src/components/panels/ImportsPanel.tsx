@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import Editor from '@monaco-editor/react'
 import { useStore } from '@/store'
 import { useHelpData } from '@/utils/engines'
@@ -37,6 +37,14 @@ export function ImportsPanel() {
     setImports(flow?.imports ?? DEFAULT_IMPORTS)
     setFuncs((flow as any)?.shared_functions ?? '')
   }, [activeFlowId])
+  // Changed elsewhere: show it, unless something is being typed here
+  const shown = useRef({ imports: flow?.imports, funcs: (flow as any)?.shared_functions })
+  useEffect(() => {
+    const now = { imports: flow?.imports, funcs: (flow as any)?.shared_functions }
+    setImports((v: string) => (v === (shown.current.imports ?? DEFAULT_IMPORTS) ? now.imports ?? DEFAULT_IMPORTS : v))
+    setFuncs((v: string) => (v === (shown.current.funcs ?? '') ? now.funcs ?? '' : v))
+    shown.current = now
+  }, [flow?.imports, (flow as any)?.shared_functions])
 
   const save = () => {
     if (!activeFlowId) return

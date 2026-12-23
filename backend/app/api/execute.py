@@ -7,7 +7,6 @@ from typing import Any
 
 from app.core.database import get_db
 from app.core.frame_cache import load_frame_head, get_frame_meta, clear_flow_cache
-from app.engine.executor import execute_flow
 from app.services.connection_service import list_connections, build_url, get_connect_args
 
 router = APIRouter()
@@ -51,64 +50,17 @@ async def run_flow(
     # a readable message — otherwise the UI just sees an opaque 500.
     try:
         maps = await _maps(db)
-        connection_urls, storage_options = maps["urls"], maps["storage"]
-        connection_dialects, connection_cargs = maps["dialects"], maps["cargs"]
-        connection_write_options = maps["write_opts"]
     except Exception as exc:
         raise HTTPException(status_code=500,
                             detail=f"Could not prepare the run: {type(exc).__name__}: {exc}")
 
-    async def _run():
-        # Record every run in the audit history (manual trigger, single attempt)
-        import uuid, time as _t
-        from datetime import datetime, UTC
-        from app.core.database import AsyncSessionLocal
-        from app.models.run_history import RunHistory
-
-        run_id = str(uuid.uuid4())
-        async with AsyncSessionLocal() as hdb:
-            hdb.add(RunHistory(
-                id=run_id, project_id=body.project_id, flow_id=body.flow_id,
-                flow_name=body.flow_state.get("name"), trigger="manual", status="running",
-            ))
-            await hdb.commit()
-
-        t0 = _t.perf_counter()
-        results = []
-        err = None
-        try:
-            results = await execute_flow(
-                project_id=body.project_id,
-                flow=body.flow_state,
-                connection_urls=connection_urls,
-                variables={},
-                start_from_node=body.start_from_node,
-                resume_from_node=body.resume_from_node,
-                storage_options=storage_options,
-                connection_dialects=connection_dialects,
-                connection_cargs=connection_cargs,
-                connection_write_options=connection_write_options,
-            )
-        except Exception as e:
-            err = str(e)
-
-        n_err = sum(1 for r in results if r.get("status") == "error")
-        cancelled = any(r.get("status") == "cancelled" for r in results)
-        async with AsyncSessionLocal() as hdb:
-            row = await hdb.get(RunHistory, run_id)
-            if row:
-                row.status = "error" if (err or n_err) else "cancelled" if cancelled else (
-                    "stopped" if any(r.get("status") == "stopped" for r in results) else "ok")
-                row.finished_at = datetime.now(UTC)
-                row.duration_ms = round((_t.perf_counter() - t0) * 1000)
-                row.nodes_ok = sum(1 for r in results if r.get("status") == "ok")
-                row.nodes_error = n_err
-                row.error = err or next((r.get("detail") for r in results
-                                         if r.get("status") in ("error", "cancelled")), None)
-                await hdb.commit()
-
-    background_tasks.add_task(_run)
-    return {"status": "started", "flow_id": body.flow_id}
+    # Recorded in the run history, with a log of what each node did
+    import uuid
+    from app.services import run_service
+    run_id = str(uuid.uuid4())
+    background_tasks.add_task(run_service.run, body.project_id, body.flow_state, maps, run_id=run_id,
+                              start_from_node=body.start_from_node, resume_from_node=body.resume_from_node)
+    return {"status": "started", "flow_id": body.flow_id, "run_id": run_id}
 
 
 class CancelRequest(BaseModel):

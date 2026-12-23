@@ -33,7 +33,12 @@ dependencies = [
     # its WASM build directly and drives it through the wasmtime API.
     "gw-dsl-parser==0.1.49.1",
     "wasmtime==50.0.1",
+    # MCP server for agents (app/mcp). Pinned: its server API changed between majors.
+    "mcp==2.4.1",
 ]
+
+[project.scripts]
+sfs = "app.cli:main"
 
 [project.optional-dependencies]
 dev = [
