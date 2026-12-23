@@ -105,6 +105,10 @@ from app.packs.tools import NOT_BUNDLED, _norm      # noqa: E402
 
 def _not_test(m: str) -> bool:
     parts = m.split(".")
+    # mcp.cli (the SDK's own command, unused) exits the process when imported
+    # without its typer extra, which would end the build
+    if m == "mcp.cli" or m.startswith("mcp.cli."):
+        return False
     return not any(p in ("tests", "test") or p.startswith("test_") for p in parts)
 
 
