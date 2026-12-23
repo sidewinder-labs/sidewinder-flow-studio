@@ -9,6 +9,7 @@ import { ImportDialog } from './ImportDialog'
 import { OPEN_PLUGINS, PluginsDialog, type PluginsFilter } from '@/components/plugins/PluginsDialog'
 import { openHelp } from '@/components/help/HelpPanel'
 import { ReportsButton } from '@/components/reports/ReportsButton'
+import { UnsavedChip } from './UnsavedChip'
 
 export function TopBar() {
   const {
@@ -458,6 +459,8 @@ export function TopBar() {
             >
               <Save size={14} />
             </button>
+
+            <UnsavedChip />
 
             {running ? (
               <button

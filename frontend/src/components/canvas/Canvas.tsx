@@ -13,9 +13,12 @@ import { AnnotationNode } from '@/components/nodes/AnnotationNode'
 import { AiStartNode, AiStepNode, AiEndNode } from '@/components/nodes/AiNotes'
 import { RouterNode } from '@/components/nodes/RouterNode'
 import { FlowEdge }      from './FlowEdge'
+import { fromSaved, savedNodes } from './saved'
+import { LockOverlay }   from './LockOverlay'
 import { ContextMenu }   from './ContextMenu'
 import { useStore, registerCanvasCallbacks, unregisterCanvasCallbacks } from '@/store'
 import { useTheme } from '@/hooks/useTheme'
+import { useLive } from '@/live/live'
 
 const NODE_TYPES = {
   trigger:   TriggerNode,
@@ -50,36 +53,29 @@ const NODE_DEFAULTS: Record<string, object> = {
   router:   { label: 'Router', branches: [{ label: 'match', expr: 'len(df) > 0' }], default_label: 'else' },
 }
 
-/** A saved node as React Flow 12 should see it. Files written by older
- *  versions can hold React Flow 11's measured size as width/height (and
- *  positionAbsolute); in 12, width/height fix a node's size, so a processor
- *  would stop growing with its content. Only annotations have a size: the one
- *  their user gave them, stored in `style`. */
-function fromSaved(n: any): Node {
-  const { width, height, positionAbsolute: _pa, measured: _m, ...rest } = n
-  if (n.type !== 'annotation') return rest
-  const w = n.style?.width ?? width, h = n.style?.height ?? height
-  return { ...rest, ...(w != null ? { width: w } : {}), ...(h != null ? { height: h } : {}) }
-}
-
-/** What is saved: React Flow's runtime fields (measured size, drag and
- *  resize state) stay out of the flow file. The backend drops width/height as
- *  canvas state, so an annotation's size — which React Flow 12's resizer sets
- *  as width/height — is saved in `style`, as React Flow 11 kept it. */
-function toSaved(n: Node): Node {
-  const { measured: _m, dragging: _d, resizing: _r, ...rest } = n as any
-  if (n.type !== 'annotation' || (n.width == null && n.height == null)) return rest
-  return { ...rest, style: { ...n.style,
-    ...(n.width != null ? { width: n.width } : {}), ...(n.height != null ? { height: n.height } : {}) } }
-}
-const savedNodes = (ns: Node[]) => ns.map(toSaved)
-
 interface CanvasInnerProps { flowId: string }
 
 function CanvasInner({ flowId }: CanvasInnerProps) {
   const theme = useTheme()
   const { activeProject, updateFlowCanvas, setSelectedNode } = useStore()
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, fitView, getNodesBounds, getViewport } = useReactFlow()
+
+  // Watching an agent build: bring its new nodes into view, unless the person
+  // has moved the view themselves or is working on a node
+  const agentNode = useLive((s) => s.agentNode)
+  const userMoved = useRef(false)
+  const paneRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!agentNode || agentNode.flowId !== flowId) return
+    const t = setTimeout(() => {                     // once React Flow has measured it
+      if (userMoved.current || useStore.getState().selectedNodeId || !paneRef.current) return
+      const b = getNodesBounds([agentNode.nodeId]), v = getViewport(), r = paneRef.current.getBoundingClientRect()
+      const x = b.x * v.zoom + v.x, y = b.y * v.zoom + v.y
+      if (x < 0 || y < 0 || x + b.width * v.zoom > r.width || y + b.height * v.zoom > r.height)
+        fitView({ duration: 300, padding: 0.2, maxZoom: 1.2 })
+    }, 120)
+    return () => clearTimeout(t)
+  }, [agentNode, flowId, fitView, getNodesBounds, getViewport])
 
   const [contextMenu, setContextMenu] = useState<{
     nodeId: string; nodeType: string; x: number; y: number
@@ -104,9 +100,11 @@ function CanvasInner({ flowId }: CanvasInnerProps) {
   //  - add/remove edges (addEdgesToCanvas)
   //  - read current state before running (runFlow syncs RF → store)
   useEffect(() => {
+    // The refs change at once, not at the next render: live sync reads them
+    // right after applying someone else's change, and must not see the old state
     registerCanvasCallbacks(
-      setNodes,
-      setEdges,
+      (update) => { nodesRef.current = update(nodesRef.current); setNodes(update) },
+      (update) => { edgesRef.current = update(edgesRef.current); setEdges(update) },
       () => savedNodes(nodesRef.current),
       () => edgesRef.current,
     )
@@ -194,6 +192,8 @@ function CanvasInner({ flowId }: CanvasInnerProps) {
         />
       )}
       <ReactFlow
+        ref={paneRef}
+        onMoveStart={(e) => { if (e) userMoved.current = true }}      // null: moved by the app
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
@@ -213,6 +213,7 @@ function CanvasInner({ flowId }: CanvasInnerProps) {
         forceColorMode={theme}
         className="bg-canvas-bg"
       >
+        <LockOverlay flowId={flowId} />
         <Background variant={BackgroundVariant.Dots} gap={28} size={1} />
         <Controls className="!bg-surface !border-canvas-border" />
         <MiniMap

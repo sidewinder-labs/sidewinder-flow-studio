@@ -15,7 +15,9 @@ class ProjectCreate(BaseModel):
 
 
 class ProjectSave(BaseModel):
-    flows: list[dict]
+    # The flows to save; or from_live: save the working copy as the server has it
+    flows: list[dict] = []
+    from_live: bool = False
     name: str | None = None
     description: str | None = None
     # When this save removes flows: also drop their persisted tables
@@ -162,6 +164,13 @@ def left_behind(pid: str, body: LeftBehindIn):
 
 @router.put("/{pid}")
 def save_project(pid: str, body: ProjectSave):
+    from app.services import flow_ops
+    if body.from_live:
+        if flow_ops.snapshot(pid) is None:
+            raise HTTPException(404, "Project not found")
+        body.flows = flow_ops.live_flows(pid)
+    elif "flows" not in body.model_fields_set:
+        raise HTTPException(422, "Send the flows to save, or from_live")
     # A report's code published from the viewer beats a stale copy in the editor
     from app.services import report_service as _rs
     body.flows = _rs.keep_viewer_code(pid, body.flows)
@@ -199,12 +208,16 @@ def save_project(pid: str, body: ProjectSave):
     dropped_r = report_service.drop(extra_reports) if extra_reports else {}
     result = project_service.save_project(
         pid, body.model_dump(exclude_none=True, exclude={"drop_persisted", "drop_tables",
-                                                         "drop_flow_reports", "drop_reports"}))
+                                                         "drop_flow_reports", "drop_reports", "from_live"}))
     if not result:
         raise HTTPException(404, "Project not found")
     if going:
         deletion.remove_flows(pid, going, result.get("flows", []), tables, reports)
     sync_schedules(pid, result.get("flows", []))
+    # Merge the new file into the working copy now, so open tabs hear about it
+    unsaved = (flow_ops.snapshot(pid) or {}).get("unsaved", False)
+    flow_ops.ws_manager.publish(flow_ops.channel(pid), {"type": "project_saved", "unsaved": unsaved})
+    result = {**result, "unsaved": unsaved}
     if dropped:
         result = {**result, "persist_dropped": dropped["dropped"], "persist_refused": dropped["refused"]}
     if dropped_r:

@@ -9,7 +9,7 @@ from pathlib import Path
 from app.core.config import settings
 from app.core.database import init_db
 from app.scheduler.scheduler import start_scheduler, stop_scheduler
-from app.api import projects, connections, execute, metadata, ws, agent, runs, custom_processors, capabilities, diagnostics, explore, persist, plugins, reports, data
+from app.api import projects, connections, execute, metadata, ws, agent, runs, custom_processors, capabilities, diagnostics, explore, persist, plugins, reports, data, live
 from app.api import function_library
 from app.api import auth as auth_api
 from app.auth.guard import OriginCheck, guard
@@ -124,6 +124,7 @@ def create_app() -> FastAPI:
     app.add_middleware(OriginCheck)
 
     app.include_router(projects.router, prefix="/api/projects", tags=["projects"], dependencies=[Depends(guard("projects"))])
+    app.include_router(live.router, prefix="/api/projects", tags=["projects"], dependencies=[Depends(guard("projects"))])
     app.include_router(connections.router, prefix="/api/connections", tags=["connections"], dependencies=[Depends(guard("connections"))])
     app.include_router(execute.router, prefix="/api/execute", tags=["execute"], dependencies=[Depends(guard("execute"))])
     app.include_router(metadata.router, prefix="/api/metadata", tags=["metadata"], dependencies=[Depends(guard("metadata"))])

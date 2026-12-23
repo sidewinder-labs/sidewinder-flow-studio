@@ -1,6 +1,9 @@
 import type { Project, Connection, Variable, AgentProvider, RunRow,
   ExploreSource, ExploreFrame, ExplorePersisted, ExploreField, ExploreQueryResult, ExploreTable, ExploreDrillConfig, BrowserSettings } from '@/types'
 
+import type { OpItem } from '@/live/flowDiff'
+import type { OpsAnswer, Snapshot } from '@/live/liveCore'
+
 const BASE = '/api'
 
 /** What deleting a project, or one of its flows, would affect. */
@@ -356,10 +359,19 @@ export const api = {
   projects: {
     list:   ()           => req<Project[]>('/projects/'),
     get:    (id: string) => req<Project>(`/projects/${id}`),
+    /** The project's working copy: unsaved edits included, everyone's (src/live). */
+    live:   (id: string) => req<Project & Snapshot>(`/projects/${id}/live`),
+    ops:    (id: string, client: string, ops: OpItem[], since: number) =>
+      req<OpsAnswer>(`/projects/${id}/ops`, { method: 'POST', body: JSON.stringify({ client, ops, since }) }),
+    discard: (id: string) => req<Project & Snapshot>(`/projects/${id}/discard`, { method: 'POST' }),
+    lock:   (id: string, flow_id: string, node_id: string) =>
+      req<unknown>(`/projects/${id}/lock`, { method: 'POST', body: JSON.stringify({ flow_id, node_id }) }),
+    unlock: (id: string, flow_id: string, node_id: string, force = false) =>
+      req<unknown>(`/projects/${id}/unlock${force ? '?force=true' : ''}`, { method: 'POST', body: JSON.stringify({ flow_id, node_id }) }),
     create: (name: string, description?: string) =>
       req<Project>('/projects/', { method: 'POST', body: JSON.stringify({ name, description }) }),
     save: (id: string, payload: object) =>
-      req<Project & { persist_dropped?: string[]; persist_refused?: { table: string; reason: string }[];
+      req<Project & { unsaved: boolean; persist_dropped?: string[]; persist_refused?: { table: string; reason: string }[];
                       reports_dropped?: string[]; reports_refused?: { report: string; reason: string }[] }>(
         `/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
     leftBehind: (id: string, flows: object[]) =>

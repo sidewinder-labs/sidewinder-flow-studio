@@ -41,11 +41,11 @@ def guard(area: str):
     return check
 
 
-async def authorize_ws(websocket: WebSocket) -> Principal | None:
+async def authorize_ws(websocket: WebSocket, permission: str = WS_PERMISSION) -> Principal | None:
     """The principal for a WebSocket, or None: then close it with 4401/4403."""
     provider = get_provider()
     principal = await provider.authenticate(websocket)
-    if principal is None or not provider.authorize(principal, WS_PERMISSION):
+    if principal is None or not provider.authorize(principal, permission):
         return None
     return principal
 

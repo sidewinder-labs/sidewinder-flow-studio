@@ -218,4 +218,6 @@ def purge_project(pid: str) -> bool:
     if not t.exists():
         return False
     t.unlink()
+    from app.services import flow_ops
+    flow_ops.forget(pid)                      # its working copy and operation log
     return True
