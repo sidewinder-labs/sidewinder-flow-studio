@@ -55,7 +55,7 @@ pandas==3.1.2
     #   streamlit
 pillow==13.0.0
     # via streamlit
-protobuf==7.37.0
+protobuf==7.37.1
     # via streamlit
 pyarrow==26.0.1
     # via
@@ -65,7 +65,7 @@ pydeck==0.9.4
     # via streamlit
 python-dateutil==4.0.0
     # via pandas
-python-multipart==0.0.34
+python-multipart==0.0.37
     # via streamlit
 referencing==0.37.0
     # via
@@ -73,13 +73,13 @@ referencing==0.37.0
     #   jsonschema-specifications
 requests==2.34.2
     # via streamlit
-rpds-py==2026.9.1
+rpds-py==2026.12.2
     # via
     #   jsonschema
     #   referencing
-starlette==1.10.0
+starlette==1.11.2
     # via streamlit
-streamlit==1.68.0
+streamlit==1.69.0
     # via -r reports-app/requirements.txt
 typing-extensions==4.16.0
     # via
@@ -90,11 +90,11 @@ tzdata==2026.6
     # via
     #   pandas
     #   python-dateutil
-urllib3==2.8.0
+urllib3==2.8.1
     # via requests
-uvicorn==0.56.0
+uvicorn==0.58.0
     # via streamlit
-watchdog==7.1.1 ; sys_platform != 'darwin'
+watchdog==7.1.1 ; sys_platform != 'emscripten'
     # via streamlit
 websockets==17.4
     # via streamlit
