@@ -5,6 +5,7 @@ import { Canvas }     from '@/components/canvas/Canvas'
 import { NodeToolbar }from '@/components/canvas/NodeToolbar'
 import { Sidebar }    from '@/components/panels/Sidebar'
 import { useStore }   from '@/store'
+import { useCan } from '@/components/auth/useCan'
 import { useFlowWebSocket } from '@/hooks/useFlowWebSocket'
 import type { WsEvent } from '@/types'
 import { sourceFromHash } from '@/components/explore/source'
@@ -65,11 +66,12 @@ async function openFlowFromHash(hash: string) {
 
 export default function App() {
   const { loadProjects, loadConnections, loadVariables, activeProject, activeFlowId, view, openExplore } = useStore()
+  const can = useCan()
 
   useEffect(() => {
     loadProjects()
-    loadConnections()
-    loadVariables()
+    if (can('connections.view')) loadConnections()
+    if (can('variables.view')) loadVariables()
     // Deep link: #/explore?kind=frame&project_id=…&node_id=…
     if (window.location.hash.startsWith('#/explore')) openExplore(sourceFromHash(window.location.hash))
     // Deep link from the report viewer: #/flow?project=…&flow=…&node=…

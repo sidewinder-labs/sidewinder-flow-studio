@@ -6,12 +6,13 @@ import { Modal, errText } from '@/components/library/parts'
 import { discardChanges, useLive } from '@/live/live'
 
 export function UnsavedChip() {
-  const { unsaved, offline } = useLive()
+  const { unsaved, offline, access } = useLive()
   const [ask, setAsk] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   if (offline) return <span className="text-xs text-amber-300 whitespace-nowrap" title="Your edits stay here and are sent when SFS answers again">Not connected</span>
   if (!unsaved) return null
+  if (!access.edit) return <span className="text-xs text-muted whitespace-nowrap" title="Someone changed this project since it was last saved. Runs and schedules use the saved version">● Unsaved</span>
   return (
     <>
       <button className="text-xs text-muted hover:text-slate-300 whitespace-nowrap" onClick={() => setAsk(true)}

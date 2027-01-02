@@ -18,19 +18,28 @@ interface LiveState {
   rev: Record<string, number>
   /** The node an agent added last: the canvas brings it into view */
   agentNode: { flowId: string; nodeId: string } | null
+  /** What this person may do in the open project */
+  access: Access
 }
-const EMPTY: LiveState = { unsaved: false, offline: false, locks: {}, holds: {}, rev: {}, agentNode: null }
+export interface Access { edit: boolean; run: boolean }
+const FULL: Access = { edit: true, run: true }
+const EMPTY: LiveState = { access: FULL, unsaved: false, offline: false, locks: {}, holds: {}, rev: {}, agentNode: null }
 export const useLive = create<LiveState>(() => EMPTY)
 
 let core: LiveCore | null = null
 let socket: { close: () => void } | null = null
 let projectId: string | null = null
+let me = 'user'
+/** This person's name on locks (the sign-in status says it). */
+export const setActor = (actor: string | null | undefined) => { me = actor ?? 'user' }
+export const isMe = (by: string) => by === me
 
-export interface Screen { local: () => any[]; apply: (op: OpItem) => void }
+export interface Screen { local: () => any[]; apply: (op: OpItem) => void; reopen: () => void }
 
 /** Go live on a project just loaded with api.projects.live(). */
-export function startLive(pid: string, snap: Snapshot, screen: Screen) {
+export function startLive(pid: string, snap: Snapshot, screen: Screen, access: Access = FULL) {
   stopLive()
+  useLive.setState({ access })
   projectId = pid
   const mine: LiveCore = new LiveCore({
     client: CLIENT,
@@ -43,8 +52,20 @@ export function startLive(pid: string, snap: Snapshot, screen: Screen) {
       if (op.type === 'node_updated' && (Object.keys(set ?? {}).length || unset?.length))
         useLive.setState((s) => ({ rev: { ...s.rev, [node_id]: (s.rev[node_id] ?? 0) + 1 } }))
     },
-    send: (ops, since) => api.projects.ops(pid, CLIENT, ops, since),
-    load: () => api.projects.live(pid),
+    send: (ops, since) => api.projects.ops(pid, CLIENT, ops, since).catch((e) => {
+      // Editing was taken away meanwhile: show the server's version, read-only
+      if (/^API 403/.test(String(e?.message)) && mine === core) {
+        useLive.setState({ access: { edit: false, run: false } })
+        mine.stop()
+        screen.reopen()
+      }
+      throw e
+    }),
+    load: async () => {
+      const s = await api.projects.live(pid)
+      if (mine === core && s.access) useLive.setState({ access: s.access })
+      return s
+    },
     forceUnlock: (f, n) => api.projects.unlock(pid, f, n, true),
     changed: () => publish(mine),
   }, snap)
@@ -65,14 +86,15 @@ function publish(c: LiveCore) {
   if (c !== core) return
   useLive.setState({
     unsaved: c.unsaved, offline: c.offline, holds: Object.fromEntries(c.holds),
-    locks: Object.fromEntries([...c.locks].filter(([, l]) => l.by !== 'user')),
+    locks: Object.fromEntries([...c.locks].filter(([, l]) => !isMe(l.by))),
   })
 }
 
 /** The store changed: send what's different, soon. */
-export const touchLive = () => core?.touch()
+const canEdit = () => useLive.getState().access.edit
+export const touchLive = () => { if (canEdit()) core?.touch() }
 /** Send now; resolves when the server has it. */
-export const flushLive = async () => { await core?.flush() }
+export const flushLive = async () => { if (canEdit()) await core?.flush() }
 export const isLive = () => core !== null
 /** The flows as the server has them. */
 export const serverFlows = () => core?.shadow ?? []
@@ -97,7 +119,7 @@ const RENEW_MS = 10_000
 let editing: { flowId: string; nodeId: string; at: number } | null = null
 
 export function editingNode(flowId: string, nodeId: string) {
-  if (!projectId) return
+  if (!projectId || !canEdit()) return
   if (editing && nodeKey(editing.flowId, editing.nodeId) === nodeKey(flowId, nodeId)) {
     if (Date.now() - editing.at < RENEW_MS) return
   } else releaseNode()
@@ -128,7 +150,7 @@ function connect(pid: string) {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/project/${pid}`)
     ws.onopen = () => {
       // Anything between loading the project (or losing the connection) and now
-      core?.resync().then(() => core?.touch(0)).catch(() => {})
+      core?.resync().then(() => { if (canEdit()) core?.touch(0) }).catch(() => {})
       dropped = false
     }
     ws.onmessage = (e) => {
@@ -142,6 +164,7 @@ function connect(pid: string) {
     ws.onclose = (e) => {
       if (closed) return
       if (e.code === 4401) window.dispatchEvent(new Event(AUTH_REQUIRED))
+      if (e.code === 4403) return                     // not theirs to see any more
       again = setTimeout(open, dropped ? 2000 : 500)
       dropped = true
     }

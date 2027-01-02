@@ -1,6 +1,7 @@
 // Explore — Graphic Walker in server-side computation mode over SFS sources.
 // Charts are compiled to SQL by the backend (/api/explore/query) and run where
 // the data lives; only the small result reaches the browser.
+import { useCan } from '@/components/auth/useCan'
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { GraphicWalker, chartToWorkflow, slateTheme } from '@kanaries/graphic-walker'
 import type { IDataQueryPayload, IMutField, IRow, IUIThemeConfig, VizSpecStore } from '@kanaries/graphic-walker'
@@ -451,6 +452,7 @@ function SqlEditor({ connection, initial, onRun, onCancel }: {
 function Walker({ source, fields, onEditSql, onOpen }: {
   source: ExploreSource; fields: ExploreField[]; onEditSql: () => void; onOpen: (s: ExploreSource) => void
 }) {
+  const can = useCan()
   const theme = useTheme()
   const [log, setLog] = useState<QueryLog[]>([])
   const [showSql, setShowSql] = useState(false)
@@ -538,11 +540,11 @@ function Walker({ source, fields, onEditSql, onOpen }: {
               <ListTree size={11} /> Drill{drillConfig ? '' : '…'}
             </button>
           )}
-          <button className="btn-ghost text-xs py-0.5 gap-1 border border-canvas-border" onClick={() => setDialog('node')}
+          {can('projects.edit') && <button className="btn-ghost text-xs py-0.5 gap-1 border border-canvas-border" onClick={() => setDialog('node')}
             title="Add this view to the open flow as a processor node">
             <Plus size={11} /> Create node
-          </button>
-          {hasReports && (
+          </button>}
+          {hasReports && can('projects.edit') && (
             <button className="btn-ghost text-xs py-0.5 gap-1 border border-canvas-border" onClick={() => setDialog('report')}
               title="Save this chart as a report in the report viewer">
               <LayoutDashboard size={11} /> Save as report

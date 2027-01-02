@@ -58,6 +58,7 @@ interface CanvasInnerProps { flowId: string }
 
 function CanvasInner({ flowId }: CanvasInnerProps) {
   const theme = useTheme()
+  const edit = useLive((s) => s.access.edit)
   const { activeProject, updateFlowCanvas, setSelectedNode } = useStore()
   const { screenToFlowPosition, fitView, getNodesBounds, getViewport } = useReactFlow()
 
@@ -143,6 +144,7 @@ function CanvasInner({ flowId }: CanvasInnerProps) {
 
   const onDrop = useCallback((event: React.DragEvent) => {
     event.preventDefault()
+    if (!useLive.getState().access.edit) return
     const nodeType = event.dataTransfer.getData('application/fs-node-type')
     if (!nodeType) return
     const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
@@ -209,14 +211,16 @@ function CanvasInner({ flowId }: CanvasInnerProps) {
         onDrop={onDrop}
         onDragOver={onDragOver}
         fitView
-        deleteKeyCode="Delete"
+        deleteKeyCode={edit ? 'Delete' : null}
+        nodesDraggable={edit}
+        nodesConnectable={edit}
         proOptions={{ hideAttribution: true }}
         forceColorMode={theme}
         className="bg-canvas-bg"
       >
         <LockOverlay flowId={flowId} />
         <Background variant={BackgroundVariant.Dots} gap={28} size={1} />
-        <Controls className="!bg-surface !border-canvas-border" />
+        <Controls showInteractive={edit} className="!bg-surface !border-canvas-border" />
         <MiniMap
           nodeColor={(n) => ({
             trigger:   '#0ea5e9', processor: '#34d399',

@@ -281,16 +281,44 @@ export interface SettingsView {
   memory: { total: number | null; used: number | null; budget: number | null }
 }
 
-export interface AuthUser { id: string; name: string; kind: 'user' | 'token' | 'service' | 'local'; via: string }
+export interface AuthUser { id: string; name: string; login?: string | null; kind: 'user' | 'token' | 'service' | 'local'; via: string }
 export interface AuthStatus {
   provider: string
   sign_in_required: boolean
   signed_in: boolean
   user: AuthUser | null
-  permissions: string[]
+  permissions: string[]                 // in at least one project
+  permissions_everywhere?: string[]     // in every project
+  actor?: string | null                 // this person's name on locks and edits
+  features?: string[]                   // screens the provider answers (components/people)
   needs_setup: boolean
   password_from_env?: boolean
   methods: { type: string; [k: string]: unknown }[]
+}
+export interface PersonRow {
+  id: string; login: string; name: string; role: string; disabled: boolean
+  projects: Record<string, string>      // project id → role there
+  created_at: string | null; last_sign_in_at: string | null
+}
+export interface PeopleView {
+  people: PersonRow[]
+  links: { id: string; kind: 'invite' | 'reset'; login: string; name: string; role: string; expires_at: string }[]
+  roles: { id: string; name: string; description: string }[]
+  project_roles: string[]
+  projects: { id: string; name: string }[]
+  licence: { ok: boolean; message?: string; seats?: number | null; used: number }
+}
+export interface ConnectionAccessView {
+  connections: { id: string; name: string; dialect: string; restricted: boolean; users: string[] }[]
+  people: { id: string; name: string; login: string; admin: boolean; may_use_connections: boolean }[]
+}
+export interface AuditEventRow {
+  id: number; at: string; action: string; label: string; about: string; ok: boolean; status: number | null
+  who: string; login: string | null; via: string | null; ip: string | null; project: string | null; detail: Record<string, unknown>
+}
+export interface AuditView {
+  events: AuditEventRow[]; more: boolean; keep_days: number
+  people: { id: string; name: string }[]; projects: { id: string; name: string }[]
 }
 export interface ApiTokenRow {
   id: string; name: string; prefix: string
@@ -300,9 +328,14 @@ export interface ApiTokenRow {
 export const api = {
   auth: {
     status: () => req<AuthStatus>('/auth/status'),
-    login: (password: string) => req<{ ok: boolean }>('/auth/login', { method: 'POST', body: JSON.stringify({ password }) }),
-    setup: (code: string, password: string) =>
-      req<{ ok: boolean }>('/auth/setup', { method: 'POST', body: JSON.stringify({ code, password }) }),
+    login: (password: string, login?: string) =>
+      req<{ ok: boolean }>('/auth/login', { method: 'POST', body: JSON.stringify({ password, login }) }),
+    setup: (body: { code: string; password: string; login?: string; name?: string }) =>
+      req<{ ok: boolean }>('/auth/setup', { method: 'POST', body: JSON.stringify(body) }),
+    openLink: (token: string) => req<{ kind: 'invite' | 'reset'; login: string; name: string }>(
+      '/auth/provider/links/open', { method: 'POST', body: JSON.stringify({ token }) }),
+    acceptLink: (body: { token: string; name?: string; password: string }) =>
+      req<{ login: string }>('/auth/provider/links/accept', { method: 'POST', body: JSON.stringify(body) }),
     logout: () => req<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
     changePassword: (current: string, next: string) =>
       req<{ ok: boolean }>('/auth/password', { method: 'POST', body: JSON.stringify({ current, new: next }) }),
@@ -310,6 +343,21 @@ export const api = {
     createToken: (name: string, expires_days?: number) =>
       req<ApiTokenRow & { token: string }>('/auth/tokens', { method: 'POST', body: JSON.stringify({ name, expires_days }) }),
     revokeToken: (id: string) => req<void>(`/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  // Answered by an auth provider with these features (components/people)
+  people: {
+    list: () => req<PeopleView>('/auth/provider/people'),
+    invite: (body: { email: string; role: string }) =>
+      req<{ token: string }>('/auth/provider/people/invite', { method: 'POST', body: JSON.stringify(body) }),
+    change: (id: string, body: { role?: string; disabled?: boolean; projects?: Record<string, string> }) =>
+      req<unknown>(`/auth/provider/people/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    remove: (id: string) => req<void>(`/auth/provider/people/${id}`, { method: 'DELETE' }),
+    reset: (id: string) => req<{ token: string }>(`/auth/provider/people/${id}/reset`, { method: 'POST' }),
+    cancelLink: (id: string) => req<void>(`/auth/provider/links/${id}`, { method: 'DELETE' }),
+    connections: () => req<ConnectionAccessView>('/auth/provider/connections'),
+    setConnection: (id: string, restricted: boolean, users: string[]) =>
+      req<unknown>(`/auth/provider/connections/${id}`, { method: 'PUT', body: JSON.stringify({ restricted, users }) }),
+    audit: (q: URLSearchParams) => req<AuditView>(`/auth/provider/audit?${q}`),
   },
   settings: {
     get: () => req<SettingsView>('/settings/'),
@@ -360,7 +408,7 @@ export const api = {
     list:   ()           => req<Project[]>('/projects/'),
     get:    (id: string) => req<Project>(`/projects/${id}`),
     /** The project's working copy: unsaved edits included, everyone's (src/live). */
-    live:   (id: string) => req<Project & Snapshot>(`/projects/${id}/live`),
+    live:   (id: string) => req<Project & Snapshot & { access?: { edit: boolean; run: boolean } }>(`/projects/${id}/live`),
     ops:    (id: string, client: string, ops: OpItem[], since: number) =>
       req<OpsAnswer>(`/projects/${id}/ops`, { method: 'POST', body: JSON.stringify({ client, ops, since }) }),
     discard: (id: string) => req<Project & Snapshot>(`/projects/${id}/discard`, { method: 'POST' }),

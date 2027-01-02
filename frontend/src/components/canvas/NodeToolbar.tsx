@@ -1,8 +1,9 @@
-import { Zap, Code2, OctagonX, Table2, BarChart3, Compass, LayoutDashboard, StickyNote, ScanSearch, Boxes, Trash2, Sparkles, DatabaseZap, Wand2, HardDriveDownload, GitBranch } from 'lucide-react'
+import { Eye, Zap, Code2, OctagonX, Table2, BarChart3, Compass, LayoutDashboard, StickyNote, ScanSearch, Boxes, Trash2, Sparkles, DatabaseZap, Wand2, HardDriveDownload, GitBranch } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useStore } from '@/store'
 import { api } from '@/utils/api'
 import { useFeatures } from '@/utils/engines'
+import { useLive } from '@/live/live'
 
 const NODES = [
   { type: 'trigger',   label: 'Trigger',    icon: <Zap size={13} />,       color: 'border-node-triggerBorder text-sky-300 bg-node-trigger' },
@@ -82,6 +83,13 @@ export function NodeToolbar() {
     await api.customProcessors.delete(id)
     loadCustom()
   }
+
+  const access = useLive((s) => s.access)
+  if (!access.edit) return (
+    <div className="flex items-center gap-2 px-4 py-2 bg-surface border-b border-canvas-border shrink-0 text-xs text-muted">
+      <Eye size={13} /> {access.run ? 'You can run this project but not change it. Runs use the last saved version.' : 'You can look at this project but not change or run it.'}
+    </div>
+  )
 
   return (
     <div className="flex items-center gap-2 px-4 py-2 bg-surface border-b border-canvas-border shrink-0 overflow-x-auto">

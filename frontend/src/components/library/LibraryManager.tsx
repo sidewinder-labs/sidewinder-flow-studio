@@ -3,6 +3,7 @@
  * (which flows hold a copy, and in what state). Edit, deprecate, delete,
  * export and import. Opened from a flow's Functions tab and from Meta → Library.
  */
+import { useCan } from '@/components/auth/useCan'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
 import { Archive, Download, Pencil, Search, Trash2, Upload } from 'lucide-react'
@@ -13,6 +14,7 @@ import { useTheme, monacoTheme } from '@/hooks/useTheme'
 type Filter = 'all' | 'unused' | 'deprecated'
 
 export function LibraryManager() {
+  const can = useCan()
   const [entries, setEntries] = useState<LibraryEntry[]>([])
   const [filter, setFilter] = useState<Filter>('all')
   const [q, setQ] = useState('')
@@ -72,7 +74,7 @@ export function LibraryManager() {
         </div>
         <div className="flex gap-2 border-t border-canvas-border pt-2">
           <button className="btn-ghost text-xs gap-1" onClick={exportAll} title="Library functions and custom processors, as one file"><Download size={11} /> Export library</button>
-          <button className="btn-ghost text-xs gap-1" onClick={() => fileRef.current?.click()}><Upload size={11} /> Import</button>
+          <button className="btn-ghost text-xs gap-1" onClick={() => fileRef.current?.click()} disabled={!can('library.edit')}><Upload size={11} /> Import</button>
           <input ref={fileRef} type="file" accept=".json,application/json" className="hidden"
                  onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = '' }} />
         </div>
@@ -87,6 +89,7 @@ export function LibraryManager() {
 }
 
 function EntryDetail({ entry, onChanged, onDeleted }: { entry: LibraryEntry; onChanged: () => void; onDeleted: () => void }) {
+  const can = useCan()
   const theme = useTheme()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState({ code: entry.code, imports: entry.imports, description: entry.description, tags: entry.tags.join(', ') })
@@ -152,7 +155,7 @@ function EntryDetail({ entry, onChanged, onDeleted }: { entry: LibraryEntry; onC
         {copies.length > 0 && <div className="text-subtle mt-1">Copies are independent: nothing here can break these flows. {Object.entries(byState).map(([s, n]) => `${n} ${s}`).join(' · ')}</div>}
       </div>
 
-      {!editing && (
+      {!editing && can('library.edit') && (
         <div className="flex flex-wrap gap-2 border-t border-canvas-border pt-3">
           <button className="btn-ghost gap-1" onClick={() => setEditing(true)}><Pencil size={11} /> Edit</button>
           {entry.deprecated

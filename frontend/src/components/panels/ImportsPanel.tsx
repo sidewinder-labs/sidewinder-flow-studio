@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect } from 'react'
 import Editor from '@monaco-editor/react'
+import { useLive } from '@/live/live'
 import { useStore } from '@/store'
 import { useHelpData } from '@/utils/engines'
 import { openHelp } from '@/components/help/HelpPanel'
@@ -25,6 +26,7 @@ const FUNCTIONS_HINT = `# Define reusable functions here — they're available i
 `
 
 export function ImportsPanel() {
+  const edit = useLive((l) => l.access.edit)
   const theme = useTheme()
   const { activeProject, activeFlowId, updateFlowImports, updateFlowShared, updateFlowLibrary } = useStore()
   const { helpers } = useHelpData()
@@ -85,7 +87,7 @@ export function ImportsPanel() {
           onChange={(v) => setCode(v ?? '')}
           options={{
             minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false,
-            padding: { top: 8 }, automaticLayout: true,
+            padding: { top: 8 }, automaticLayout: true, readOnly: !edit,
             placeholder: tab === 'functions' ? FUNCTIONS_HINT : undefined,
           } as any}
           theme={monacoTheme(theme)}

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Play, Copy, Trash2, Eye, OctagonX, Radio, Settings2, SplitSquareVertical, DatabaseZap, RotateCcw, Eraser } from 'lucide-react'
 import { useStore } from '@/store'
 import { api } from '@/utils/api'
+import { useLive } from '@/live/live'
 
 interface ContextMenuProps {
   nodeId: string
@@ -20,6 +21,7 @@ export function ContextMenu({ nodeId, nodeType, x, y, onClose }: ContextMenuProp
   } = useStore()
 
   const menuRef = useRef<HTMLDivElement>(null)
+  const access = useLive((s) => s.access)
 
   useEffect(() => {
     const handler = (e: MouseEvent | KeyboardEvent) => {
@@ -87,9 +89,9 @@ export function ContextMenu({ nodeId, nodeType, x, y, onClose }: ContextMenuProp
 
   // ── Render ────────────────────────────────────────────────────────
 
-  const Item = ({ icon, label, onClick, danger = false, dim = false }: {
-    icon: React.ReactNode; label: string; onClick: () => void; danger?: boolean; dim?: boolean
-  }) => (
+  const Item = ({ icon, label, onClick, danger = false, dim = false, needs }: {
+    icon: React.ReactNode; label: string; onClick: () => void; danger?: boolean; dim?: boolean; needs?: 'edit' | 'run'
+  }) => needs && !access[needs] ? null : (
     <button
       className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-lg transition-colors text-left
         ${danger ? 'text-red-400 hover:bg-red-900/30'
@@ -116,15 +118,15 @@ export function ContextMenu({ nodeId, nodeType, x, y, onClose }: ContextMenuProp
       </div>
 
       <Item icon={<Settings2 size={13} />} label="Properties" onClick={openProps} />
-      <Item icon={<Copy size={13} />}      label="Duplicate"   onClick={handleDuplicate} dim />
+      <Item icon={<Copy size={13} />}      label="Duplicate" needs="edit"   onClick={handleDuplicate} dim />
 
       {nodeType === 'processor' && (
         <>
           <Divider />
-          <Item icon={<Play size={13} />}       label="Run from here"   onClick={runFromHere} />
+          <Item icon={<Play size={13} />}       label="Run from here" needs="run"   onClick={runFromHere} />
           <Item
             icon={<DatabaseZap size={13} />}
-            label={persist?.enabled ? 'Persist output: ON' : 'Persist output'}
+            label={persist?.enabled ? 'Persist output: ON' : 'Persist output'} needs="edit"
             onClick={() => {
               if (!activeFlowId) return
               const next = persist?.enabled
@@ -139,12 +141,12 @@ export function ContextMenu({ nodeId, nodeType, x, y, onClose }: ContextMenuProp
             <>
               <Item
                 icon={<RotateCcw size={13} />}
-                label="Resume from persisted"
+                label="Resume from persisted" needs="run"
                 onClick={() => { runFlow(undefined, nodeId); onClose() }}
               />
               <Item
                 icon={<Eraser size={13} />}
-                label="Flush persisted data"
+                label="Flush persisted data" needs="edit"
                 onClick={async () => {
                   const tname = persist.table_name || (currentNode?.data?.label ?? '')
                   await api.execute.flushPersist(tname, persist.target ?? 'local')
@@ -157,8 +159,8 @@ export function ContextMenu({ nodeId, nodeType, x, y, onClose }: ContextMenuProp
               />
             </>
           )}
-          <Item icon={<OctagonX size={13} />}   label="Add Stop after"  onClick={() => addStopAfter('hard')} dim />
-          <Item icon={<Radio size={13} />}      label="Add Tap after"   onClick={() => addStopAfter('tap')} dim />
+          <Item icon={<OctagonX size={13} />}   label="Add Stop after" needs="edit"  onClick={() => addStopAfter('hard')} dim />
+          <Item icon={<Radio size={13} />}      label="Add Tap after" needs="edit"   onClick={() => addStopAfter('tap')} dim />
         </>
       )}
 
@@ -170,7 +172,7 @@ export function ContextMenu({ nodeId, nodeType, x, y, onClose }: ContextMenuProp
           )}
           <Item
             icon={<SplitSquareVertical size={13} />}
-            label={currentMode === 'hard' ? 'Switch to Tap (pass-through)' : 'Switch to Hard Stop'}
+            label={currentMode === 'hard' ? 'Switch to Tap (pass-through)' : 'Switch to Hard Stop'} needs="edit"
             onClick={toggleStopMode}
             dim
           />
@@ -178,14 +180,14 @@ export function ContextMenu({ nodeId, nodeType, x, y, onClose }: ContextMenuProp
             // In hard mode, the helpful action is: release this branch and run it
             <Item
               icon={<Play size={13} />}
-              label="Release & run this branch"
+              label="Release & run this branch" needs="edit"
               onClick={releaseAndRun}
             />
           ) : (
             // Already tap — just run downstream from here
             <Item
               icon={<Play size={13} />}
-              label="Run from here"
+              label="Run from here" needs="run"
               onClick={runFromHere}
             />
           )}
@@ -200,7 +202,7 @@ export function ContextMenu({ nodeId, nodeType, x, y, onClose }: ContextMenuProp
       )}
 
       <Divider />
-      <Item icon={<Trash2 size={13} />} label="Delete node" onClick={handleDelete} danger />
+      <Item icon={<Trash2 size={13} />} label="Delete node" needs="edit" onClick={handleDelete} danger />
     </div>
   )
 }
