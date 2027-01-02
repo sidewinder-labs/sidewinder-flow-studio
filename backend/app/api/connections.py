@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.services import connection_service, portability
+from app.auth.access import EVERY, access
 from app.auth.permissions import needs
 
 router = APIRouter()
@@ -27,7 +28,9 @@ def _out(c) -> dict:
 
 @router.get("/")
 async def list_connections(db: AsyncSession = Depends(get_db)):
-    return [_out(c) for c in await connection_service.list_connections(db)]
+    a = access()
+    return [_out(c) for c in await connection_service.list_connections(db)
+            if not a.limited or a.can("connections.use", connection=c.name) or a.can("connections.edit", project=EVERY)]
 
 
 async def _name_taken(db: AsyncSession, name: str) -> HTTPException:
@@ -48,6 +51,7 @@ async def create_connection(body: ConnectionIn, db: AsyncSession = Depends(get_d
 # ── Export / import (before /{cid}) ──────────────────────────────────────────
 
 @router.get("/export")
+@needs("connections.edit")
 async def export_connections(variables: bool = True, db: AsyncSession = Depends(get_db)):
     """Connection metadata (no password, no secret options) and, optionally,
     the variables. Imported connections ask for their credentials."""
@@ -114,4 +118,5 @@ async def test_connection(cid: str, db: AsyncSession = Depends(get_db)):
     c = await connection_service.get_connection(db, cid)
     if not c:
         raise HTTPException(404, "Not found")
+    access().require("connections.use", connection=c.name)
     return await connection_service.test_connection(c)

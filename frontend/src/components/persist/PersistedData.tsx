@@ -4,6 +4,7 @@
  * dropping them, and compacting the file to give the space back.
  * Tables persisted to a database connection are the user's and aren't shown.
  */
+import { useCan } from '@/components/auth/useCan'
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Archive, RefreshCw, Trash2 } from 'lucide-react'
 import { api, type PersistedData, type PersistedTable, type PersistWriter } from '@/utils/api'
@@ -59,6 +60,7 @@ function Writers({ writers, onOpen }: { writers: PersistWriter[]; onOpen: (w: Pe
 }
 
 export function PersistedDataPage({ onNavigate }: { onNavigate?: () => void }) {
+  const can = useCan()
   const { activeProject, openProject, setActiveFlow, setSelectedNode } = useStore()
   const [data, setData] = useState<PersistedData | null>(null)
   const [error, setError] = useState('')
@@ -130,11 +132,11 @@ export function PersistedDataPage({ onNavigate }: { onNavigate?: () => void }) {
         </label>
         <div className="flex-1" />
         <button className="btn-ghost" onClick={load} title="Refresh"><RefreshCw size={12} /></button>
-        <button className="btn-ghost border border-canvas-border flex items-center gap-1.5" disabled={!chosen.length || busy}
-                onClick={() => setConfirm('drop')}><Trash2 size={12} /> Drop{chosen.length ? ` (${chosen.length})` : ''}</button>
-        <button className="btn-ghost border border-canvas-border flex items-center gap-1.5" disabled={busy}
+        {can('projects.edit') && <button className="btn-ghost border border-canvas-border flex items-center gap-1.5" disabled={!chosen.length || busy}
+                onClick={() => setConfirm('drop')}><Trash2 size={12} /> Drop{chosen.length ? ` (${chosen.length})` : ''}</button>}
+        {can('settings.admin') && <button className="btn-ghost border border-canvas-border flex items-center gap-1.5" disabled={busy}
                 title="Copy the data into a fresh file, which gives back the space of dropped tables"
-                onClick={() => setConfirm('compact')}><Archive size={12} /> Compact</button>
+                onClick={() => setConfirm('compact')}><Archive size={12} /> Compact</button>}
       </div>
       {notice && <div className="rounded bg-surface p-2 text-slate-300">{notice}</div>}
       {error && <div className="rounded bg-red-950/30 p-2 text-red-300">{error}</div>}

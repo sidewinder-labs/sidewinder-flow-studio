@@ -124,6 +124,8 @@ curl -H "Authorization: Bearer sfs_…" http://localhost:8080/api/projects/
 
 **Use HTTPS beyond localhost.** Over plain HTTP the password can be read on the network. Put SFS behind a reverse proxy that terminates TLS, such as Caddy (`sfs.example.com { reverse_proxy localhost:8080 }`) or Traefik. SFS marks its cookie Secure when the proxy says the browser used HTTPS (`X-Forwarded-Proto`). If the proxy changes the `Host` header, add the address users open to `CORS_ORIGINS`, or SFS refuses their changes as coming from another site.
 
+**Accounts and roles.** In the community edition everyone shares one password and can do everything. Accounts for each person, roles, per-project access and an audit log come with SFS Enterprise; where they're in use, a lost administrator password is reset with `python -m app.auth set-password --user <email>`.
+
 **Turning it off.** `SFS_AUTH=none` removes sign-in. Only do this when something in front of SFS already signs people in (an SSO proxy, a VPN-only host). The desktop app has no sign-in by default: it listens on 127.0.0.1 only.
 
 ### Choosing drivers

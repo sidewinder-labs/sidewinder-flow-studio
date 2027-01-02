@@ -3,11 +3,39 @@ import { Lock, Power, RotateCcw } from 'lucide-react'
 import { api, type AppSetting, type SettingsView } from '@/utils/api'
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from '@/hooks/useTheme'
 import { SecuritySettings } from '@/components/auth/SecuritySettings'
+import { useCan } from '@/components/auth/useCan'
+import { PeopleDialog, usePeopleTabs } from '@/components/people/PeopleDialog'
 
-/** Meta → Settings: SFS settings edited in the app, no config file needed.
+/** Meta → Settings: this browser and this person's account for everyone, and
+ *  SFS's own settings for those who may see them. */
+export function SettingsPanel() {
+  const can = useCan()
+  return (
+    <div className="space-y-3 text-xs">
+      <Appearance />
+      <SecuritySettings />
+      <PeopleButton />
+      {can('settings.view') && <AppSettings readOnly={!can('settings.admin')} />}
+    </div>
+  )
+}
+
+function PeopleButton() {
+  const tabs = usePeopleTabs()
+  const [open, setOpen] = useState(false)
+  if (!tabs.length) return null
+  return (
+    <>
+      <button className="btn-ghost border border-canvas-border w-full text-xs" onClick={() => setOpen(true)}>People and permissions</button>
+      {open && <PeopleDialog onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+/** SFS settings edited in the app, no config file needed.
  *  A value set by the environment wins and is shown locked; secrets are never
  *  sent back, only whether one is stored. */
-export function SettingsPanel() {
+function AppSettings({ readOnly }: { readOnly: boolean }) {
   const [v, setV] = useState<SettingsView | null>(null)
   const [draft, setDraft] = useState<Record<string, unknown>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -55,15 +83,13 @@ export function SettingsPanel() {
 
   return (
     <div className="space-y-3 text-xs">
-      <Appearance />
-      <SecuritySettings />
       <MemoryCard m={v.memory} />
 
       {v.restart_needed.length > 0 && (
         <div className="rounded-lg border border-accent/30 bg-accent/10 p-2 flex items-center gap-2 text-slate-200">
           <Power size={13} className="text-accent shrink-0" />
           <span className="flex-1">Restart SFS to apply: {v.restart_needed.join(', ')}.</span>
-          {v.can_restart
+          {readOnly ? null : v.can_restart
             ? <button className="btn-pri text-xs" disabled={restarting} onClick={restart}>{restarting ? 'Restarting…' : 'Restart now'}</button>
             : <span className="text-subtle">Stop and start the backend.</span>}
         </div>
@@ -74,16 +100,16 @@ export function SettingsPanel() {
         <section key={group} className="space-y-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted">{group}</h3>
           {items.map((s) => (
-            <Field key={s.key} s={s} draft={draft} error={errors[s.key]} onChange={(val) => set(s.key, val)} />
+            <Field key={s.key} s={readOnly ? { ...s, locked: true } : s} draft={draft} error={errors[s.key]} onChange={(val) => set(s.key, val)} />
           ))}
         </section>
       ))}
 
-      <div className="sticky bottom-0 bg-canvas-bg/95 py-2 flex items-center gap-2 border-t border-canvas-border">
+      {!readOnly && <div className="sticky bottom-0 bg-canvas-bg/95 py-2 flex items-center gap-2 border-t border-canvas-border">
         <button className="btn-pri flex-1" disabled={!dirty || busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
         <button className="btn-ghost" disabled={!dirty || busy} onClick={() => { setDraft({}); setErrors({}) }}>Discard</button>
         {saved && !dirty && <span className="text-status-ok">Saved</span>}
-      </div>
+      </div>}
       <p className="text-[11px] text-subtle">
         Data folders, the metadata database and the secret key stay in the environment: SFS needs them to start.
       </p>

@@ -7,6 +7,8 @@ working copy to the project file, which is what schedules run
 (docs/mcp/ARCHITECTURE.md).
 
     op = {id, seq, ts, actor, client, flow_id, type, payload, before, version}
+    actor: "user" ("user:<sign-in name>" where people have accounts),
+           "agent:<name>", or "system"
 
     flow_added {flow}            flow_removed {}          flow_updated {set}
     node_added {node}            node_removed {node_id}
@@ -470,6 +472,14 @@ def snapshot(pid: str) -> dict | None:
                 "locks": locks(pid)}
 
 
+def project_of_flow(fid: str) -> str | None:
+    """The project a flow is in, going by the working copies."""
+    for p in project_service.list_projects():
+        if any(f["id"] == fid for f in live_flows(p["id"])):
+            return p["id"]
+    return None
+
+
 def live_flows(pid: str) -> list[dict]:
     with _lock:
         st = _get(pid)
@@ -533,7 +543,7 @@ def _check_lock(pid, fid, node, actor, force) -> None:
     if force or not held or held["by"] == actor:
         return
     secs = max(1, round(held["until"] - _now()))
-    raise OpError("locked", f"Node `{node['id']}` ({_name(node)}) is locked by {held['by']}, who is editing it. "
+    raise OpError("locked", f"Node `{node['id']}` ({_name(node)}) is locked by {held['by'].removeprefix('user:')}, who is editing it. "
                   f"The lock ends {secs} s after their last edit: try again then, or work on another node.",
                   by=held["by"], seconds=secs, node_id=node["id"])
 
@@ -554,7 +564,7 @@ def lock(pid: str, fid: str, nid: str, by: str) -> dict:
             _check_lock(pid, fid, _node(_flow(st, fid), nid), by, False)
         except OpError as exc:
             return {"ok": False, "error": exc.info}
-        _set_lock(pid, fid, nid, by, USER_LOCK_S if by == "user" else AGENT_LOCK_S)
+        _set_lock(pid, fid, nid, by, AGENT_LOCK_S if by.startswith("agent:") else USER_LOCK_S)
         return {"ok": True}
 
 

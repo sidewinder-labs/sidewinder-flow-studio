@@ -8,6 +8,7 @@ import { useAuth } from './AuthGate'
 export function SecuritySettings() {
   const { status, signOut } = useAuth()
   if (!status?.sign_in_required) return null
+  const accounts = status.methods.some((m) => m.type === 'accounts')
   const isToken = status.user?.kind === 'token'
   return (
     <section className="space-y-2">
@@ -16,10 +17,11 @@ export function SecuritySettings() {
         <span className="flex-1 text-slate-300">Signed in{status.user ? ` as ${status.user.name}` : ''}</span>
         {!isToken && <button className="btn-ghost text-xs" onClick={signOut}><LogOut size={12} /> Sign out</button>}
       </div>
-      {status.methods.some((m) => m.type === 'password') && <PasswordChange fromEnv={!!status.password_from_env} />}
+      {(accounts || status.methods.some((m) => m.type === 'password')) && !isToken && <PasswordChange fromEnv={!!status.password_from_env} />}
       <ApiTokens />
       <p className="text-[11px] text-subtle">
-        The password decides who gets in, not what they can do: anyone signed in can run code on the server.
+        {accounts ? 'Your roles decide what you can do. Anyone who can edit flows can run code on the server.'
+          : 'The password decides who gets in, not what they can do: anyone signed in can run code on the server.'}
       </p>
     </section>
   )

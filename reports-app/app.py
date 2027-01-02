@@ -14,7 +14,8 @@ Runs as the `reports` service: docker compose --profile reports up -d
 
 Shows reports only to a browser signed in to SFS: it passes the browser's SFS
 session cookie (sent to this port too, cookies don't depend on the port) to
-the backend's /api/auth/status. If the backend can't be asked, it shows
+the backend's /api/auth/status, and asks /api/reports/visible which reports that
+person may see. If the backend can't be asked, it shows
 nothing (SFS_API_URL, default http://localhost:8000).
 """
 import json
@@ -38,14 +39,17 @@ SFS_PUBLIC_URL = os.getenv("SFS_PUBLIC_URL", "").rstrip("/")
 SFS_PORT = os.getenv("SFS_PORT", "8080")
 
 
-def _sign_in_problem() -> str | None:
-    """None when this browser may see reports; otherwise what to tell it."""
+def _ask(path: str):
     cookie = st.context.cookies.get("sfs_session")
     headers = {"Cookie": f"sfs_session={cookie}"} if cookie else {}
+    with urllib.request.urlopen(urllib.request.Request(f"{SFS_API_URL}{path}", headers=headers), timeout=5) as r:
+        return json.load(r)
+
+
+def _sign_in_problem() -> str | None:
+    """None when this browser may see reports; otherwise what to tell it."""
     try:
-        with urllib.request.urlopen(urllib.request.Request(f"{SFS_API_URL}/api/auth/status", headers=headers),
-                                    timeout=5) as r:
-            status = json.load(r)
+        status = _ask("/api/auth/status")
     except Exception as e:                    # noqa: BLE001 — fail closed
         return f"The viewer can't reach SFS to check that you're signed in ({e}). It looks for SFS at {SFS_API_URL}."
     if status.get("signed_in") and "data.view" in status.get("permissions", []):
@@ -56,6 +60,12 @@ def _sign_in_problem() -> str | None:
 
 
 _problem = _sign_in_problem()
+if not _problem:
+    try:
+        # This file is read directly, so what this person may see comes from SFS
+        allowed = _ask("/api/reports/visible")
+    except Exception as e:                    # noqa: BLE001 — fail closed
+        _problem = f"The viewer can't ask SFS which reports you may see ({e})."
 if _problem:
     st.title("SFS Reports")
     st.warning(_problem)
@@ -87,7 +97,13 @@ def _icon(row: pd.Series) -> str:
     return "🔍" if row["kind"] == "explore" else "📊"
 
 
+def _visible(name: str) -> bool:
+    """Reports of projects this person sees; `others`: and of no known project."""
+    return allowed["all"] or name in allowed["names"] or (allowed["others"] and name not in allowed["hidden"])
+
+
 meta = load_meta()
+meta = meta[meta["name"].map(_visible).astype(bool)].reset_index(drop=True)
 
 
 def _report_page(row: pd.Series):
@@ -153,11 +169,14 @@ def _catalog(pages: dict[str, st.Page]):
 # ── Navigation: the catalog, then one section per folder ─────────────────────
 pages = {row["name"]: _report_page(row) for _, row in meta.iterrows()}
 catalog = _catalog(pages)
+# Checking, fixing and drafts are for people who can change reports
 problems = st.Page(assistant.problems_page, title="Problems", icon="🩺", url_path="problems")
 helper = st.Page(assistant.assistant_page, title="Assistant", icon="✨", url_path="assistant")
 st.session_state["assistant_page"] = helper
-sections: dict[str, list] = {"": [catalog, problems, helper]}
+sections: dict[str, list] = {"": [catalog, problems, helper] if allowed["edit"] else [catalog]}
+st.session_state["visible_reports"] = set(meta["name"])
 drafts = load_drafts()
+drafts = drafts[drafts["name"].map(lambda n: allowed["edit"] and _visible(n)).astype(bool)]
 for _, row in meta.sort_values("title", key=lambda s: s.str.lower()).iterrows():
     folder = " / ".join(p.strip() for p in (row["folder"] or "Unfiled").split("/") if p.strip()) or "Unfiled"
     sections.setdefault(folder, []).append(pages[row["name"]])

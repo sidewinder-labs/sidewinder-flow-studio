@@ -135,7 +135,8 @@ async def list_reports(text: str = "", **_) -> dict:
     from starlette.concurrency import run_in_threadpool
 
     from app.services import report_service
-    data = await run_in_threadpool(report_service.list_reports)
+    from app.api.reports import reports as visible_reports
+    data = await visible_reports()
     t = text.lower()
     out = [{k: r[k] for k in ("name", "title", "kind", "folder", "description", "tags", "rows")}
            for r in data["reports"]
@@ -148,7 +149,8 @@ async def read_report(name: str, **_) -> dict:
 
     from app.core import report_store
     from app.services import report_service
-    data = await run_in_threadpool(report_service.list_reports)
+    from app.api.reports import reports as visible_reports
+    data = await visible_reports()
     r = next((x for x in data["reports"] if x["name"] == report_store.sanitize_table(name)), None)
     if r is None:
         return {"error": f"No report '{name}'"}
@@ -177,6 +179,8 @@ async def write_draft(name: str, code: str, note: str = "", title: str | None = 
     from starlette.concurrency import run_in_threadpool
 
     from app.core import report_store
+    from app.services import report_service
+    await run_in_threadpool(report_service.check_may_edit, name)
     d = await run_in_threadpool(lambda: report_store.write_draft(
         name, code, title=title, folder=folder, description=description, note=note or None, author="assistant"))
     return {"draft": d["name"], "message": "Saved as a draft. A person reviews and publishes it in the viewer."}
@@ -205,7 +209,7 @@ register_tool(Tool("write_draft",
                    _obj({"name": {"type": "string"}, "code": {"type": "string"}, "note": {"type": "string"},
                          "title": {"type": "string"}, "folder": {"type": "string"},
                          "description": {"type": "string"}}, ["name", "code", "note"]),
-                   "flows.run", handler=write_draft))
+                   "projects.edit", handler=write_draft))
 register_tool(Tool("check_render",
                    "Render code as the report (headless, the viewer's own Streamlit) and return exceptions and "
                    "deprecation warnings. Run it on every draft before saving; status must be ok.",

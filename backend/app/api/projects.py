@@ -1,7 +1,12 @@
 """Projects API."""
+from collections import Counter
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.auth import audit
+from app.auth.access import EVERY, access, check_connections_named
+from app.services.connection_service import connection_names
 from app.core.database import get_db
 from app.services import deletion, portability, project_service
 from app.scheduler.scheduler import get_next_run, sync_schedules
@@ -32,11 +37,13 @@ class ProjectSave(BaseModel):
 
 @router.get("/")
 def list_projects():
-    return project_service.list_projects()
+    a = access()
+    return [p for p in project_service.list_projects() if not a.limited or a.can("projects.view", project=p["id"])]
 
 
 @router.post("/", status_code=201)
 def create_project(body: ProjectCreate):
+    access().require("projects.edit", project=EVERY)
     return project_service.create_project(body.name, body.description)
 
 
@@ -47,6 +54,7 @@ class FromExample(BaseModel):
 
 @router.post("/from-example", status_code=201)
 def create_from_example(body: FromExample):
+    access().require("projects.edit", project=EVERY)
     from app.engine.registry import get_example, load_plugins
     load_plugins()
     ex = get_example(body.example)
@@ -80,6 +88,12 @@ async def import_preview(body: ImportIn, db: AsyncSession = Depends(get_db)):
 
 @router.post("/import", status_code=201)
 async def import_bundle(body: ImportIn):
+    if not body.project_id:
+        access().require("projects.edit", project=EVERY)
+    if access().limited:
+        flows = [f for f in body.bundle.get("flows") or [] if isinstance(f, dict)]
+        for name in {body.connection_map.get(n) or n for n in portability.connection_refs(flows)} & connection_names():
+            access().require("connections.use", connection=name)
     try:
         project = portability.import_flows(body.bundle, body.connection_map, body.project_id)
     except portability.FormatError as exc:
@@ -94,7 +108,8 @@ async def import_bundle(body: ImportIn):
 
 @router.get("/trash/")
 def list_trash():
-    return project_service.list_trash()
+    a = access()
+    return [p for p in project_service.list_trash() if not a.limited or a.can("projects.edit", project=p["id"])]
 
 
 @router.post("/trash/{pid}/restore")
@@ -174,6 +189,10 @@ def save_project(pid: str, body: ProjectSave):
     # A report's code published from the viewer beats a stale copy in the editor
     from app.services import report_service as _rs
     body.flows = _rs.keep_viewer_code(pid, body.flows)
+    stored = (project_service.get_project(pid) or {}).get("flows", [])
+    check_connections_named(stored, body.flows)
+    changes = Counter(o["type"] for o in flow_ops.diff(stored, [project_service.canonical_flow(f) for f in body.flows]))
+    audit.note(project_name=body.name, changes=dict(changes))
     # Flows missing from the save are being deleted, however the client removed them.
     going, staying = deletion.removed_flows(pid, body.flows)
     try:

@@ -24,6 +24,7 @@ import { openHelp } from '@/components/help/HelpPanel'
 import { useTheme, monacoTheme } from '@/hooks/useTheme'
 import { useDatabaseTypes } from '@/utils/engines'
 import { inputEdges, inputName } from '@/live/inputs'
+import { useLive } from '@/live/live'
 import { FlowStateBox } from './FlowStateBox'
 
 const EDITOR_OPTS = {
@@ -300,6 +301,7 @@ const FALLBACK_ENGINES = [
 let _capsCache: any[] | null = null
 
 export function ProcessorPanel({ nodeId }: { nodeId: string }) {
+  const edit = useLive((l) => l.access.edit)
   const theme = useTheme()
   const { activeFlowId, updateNodeData, activeProject, runFlow, connections } = useStore()
   const flow = activeProject?.flows.find((f) => f.id === activeFlowId)
@@ -605,7 +607,7 @@ export function ProcessorPanel({ nodeId }: { nodeId: string }) {
             onChange={(v) => setCode(v ?? '')}
             onMount={(ed) => { editorRef.current = ed }}
             options={{
-              ...EDITOR_OPTS,
+              ...EDITOR_OPTS, readOnly: !edit,
               placeholder: engine === 'duckdb' ? DUCKDB_HINT : engine === 'polars' ? POLARS_HINT : engine === 'sql' ? SQL_HINT : engine === 'ibis' ? IBIS_HINT
                 : (engineSpec?.source?.startsWith('plugin:') && engineSpec?.hint) || PROCESSOR_HINT,
             } as any}
@@ -737,6 +739,7 @@ type ChartTemplate = { name: string; code: string; description: string; source: 
 let _chartTemplates: ChartTemplate[] | null = null
 
 export function ChartOutPanel({ nodeId }: { nodeId: string }) {
+  const edit = useLive((l) => l.access.edit)
   const theme = useTheme()
   const { activeFlowId, updateNodeData } = useStore()
   const data = useNodeData(nodeId)
@@ -850,7 +853,7 @@ export function ChartOutPanel({ nodeId }: { nodeId: string }) {
           value={code}
           onChange={(v) => setCode(v ?? '')}
           onMount={(ed) => { editorRef.current = ed }}
-          options={{ ...EDITOR_OPTS, placeholder: CHART_HINT } as any}
+          options={{ ...EDITOR_OPTS, readOnly: !edit, placeholder: CHART_HINT } as any}
           theme={monacoTheme(theme)}
         />
       </div>
@@ -951,6 +954,7 @@ const REPORT_HINT = `# Streamlit dashboard code. Pre-injected: st, df (pandas), 
 `
 
 export function ReportPanel({ nodeId }: { nodeId: string }) {
+  const edit = useLive((l) => l.access.edit)
   const theme = useTheme()
   const { activeFlowId, updateNodeData } = useStore()
   const data = useNodeData(nodeId)
@@ -1048,7 +1052,7 @@ export function ReportPanel({ nodeId }: { nodeId: string }) {
           defaultLanguage="python"
           value={code}
           onChange={(v) => setCode(v ?? '')}
-          options={{ ...EDITOR_OPTS, placeholder: REPORT_HINT } as any}
+          options={{ ...EDITOR_OPTS, readOnly: !edit, placeholder: REPORT_HINT } as any}
           theme={monacoTheme(theme)}
         />
       </div>

@@ -244,6 +244,7 @@ export interface RunRow {
   id: string
   flow_id: string
   flow_name?: string
+  started_by?: string | null            // a person, an agent for one, or "Scheduler"
   trigger: 'manual' | 'schedule'
   status: 'running' | 'ok' | 'error' | 'stopped' | 'crashed'   // crashed: SFS died mid-run
   attempt: number

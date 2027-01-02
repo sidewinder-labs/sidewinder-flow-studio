@@ -297,6 +297,21 @@ def apply_draft(name: str) -> dict | None:
     return {**d, "created": not exists}
 
 
+def report_writers() -> dict[str, str]:
+    """report → the project that published it last, where known."""
+    import duckdb
+    with REPORTS_LOCK:
+        if not reports_db_path().exists():
+            return {}
+        con = duckdb.connect(_reports_db(), read_only=True)
+        try:
+            return dict(con.execute(f"SELECT name, project_id FROM {REPORTS_META} WHERE project_id IS NOT NULL").fetchall())
+        except (duckdb.CatalogException, duckdb.BinderException):       # none, or from before 2.6
+            return {}
+        finally:
+            con.close()
+
+
 def has_report(name: str) -> bool:
     import duckdb
     tbl = sanitize_table(name)
@@ -385,6 +400,22 @@ def drop_persist(table_name: str) -> None:
             con.execute(f'DROP TABLE IF EXISTS "{tbl}"')
             if con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = ?", [META_TABLE]).fetchone():
                 con.execute(f"DELETE FROM {META_TABLE} WHERE table_name = ?", [tbl])
+        finally:
+            con.close()
+
+
+def persist_writers() -> dict[str, str]:
+    """table → the project that wrote it last, where known."""
+    import duckdb
+    with PERSIST_LOCK:
+        if not Path(_persist_db()).exists():
+            return {}
+        con = duckdb.connect(_persist_db(), read_only=True)
+        try:
+            return dict(con.execute(f"SELECT table_name, project_id FROM {META_TABLE} "
+                                    "WHERE project_id IS NOT NULL").fetchall())
+        except duckdb.CatalogException:                  # no metadata yet
+            return {}
         finally:
             con.close()
 

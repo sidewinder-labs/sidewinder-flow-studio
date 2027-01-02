@@ -9,9 +9,12 @@ from streamlit.testing.v1 import AppTest
 from conftest import APP
 
 
-def _status(monkeypatch, body):
+EVERYTHING = {"all": True, "names": [], "hidden": [], "others": True, "edit": True}
+
+
+def _status(monkeypatch, body, visible=EVERYTHING):
     def fake(req, timeout=None):
-        return io.BytesIO(json.dumps(body).encode())
+        return io.BytesIO(json.dumps(visible if "/reports/visible" in req.full_url else body).encode())
     monkeypatch.setattr(urllib.request, "urlopen", fake)
 
 
@@ -68,6 +71,34 @@ def test_signed_out_viewer_shows_nothing(reports_db, monkeypatch):
     assert not at.exception
     assert "Sign in" in at.warning[0].value
     assert not at.title or at.title[0].value == "SFS Reports"
+
+
+def _menu_and_count(at):
+    return [c.value for c in at.caption if "reports" in c.value and "of" in c.value]
+
+
+def test_people_see_only_the_reports_of_their_projects(reports_db, monkeypatch):
+    _add_draft(reports_db, "sales_ok", "st.dataframe(df)")
+    signed_in = {"signed_in": True, "permissions": ["data.view"]}
+    _status(monkeypatch, signed_in, {"all": False, "names": ["sales_ok"], "hidden": ["plain_table"], "others": False, "edit": False})
+    at = _app().run()
+    assert not at.exception and _menu_and_count(at) == ["1 of 1 reports"]
+    at = _app()
+    at.query_params["report"] = "plain_table"                     # by its address too
+    at.run()
+    assert at.title[0].value == "Reports" and _menu_and_count(at) == ["1 of 1 reports"]
+    _status(monkeypatch, signed_in, {"all": False, "names": ["sales_ok"], "hidden": ["plain_table"], "others": True, "edit": False})
+    assert _menu_and_count(_app().run()) == ["6 of 6 reports"]
+
+
+def test_an_unanswered_question_shows_nothing(reports_db, monkeypatch):
+    def fake(req, timeout=None):
+        if "/reports/visible" in req.full_url:
+            raise OSError("no answer")
+        return io.BytesIO(json.dumps({"signed_in": True, "permissions": ["data.view"]}).encode())
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    at = _app().run()
+    assert "which reports you may see" in at.warning[0].value and not at.text_input
 
 
 def _add_draft(db, name, code, base_code=None, note="width"):

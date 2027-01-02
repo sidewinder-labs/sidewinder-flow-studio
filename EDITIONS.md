@@ -131,7 +131,7 @@ These are the complete, genuinely useful free product. Nothing here is crippled.
 ### Ops & deployment
 - ✅ Desktop app (Windows, Linux) and Docker (single / multi-container)
 - ✅ Self-healing data directories, SECRET_KEY encryption
-- ✅ Run history / audit table + Runs panel
+- ✅ Run history + Runs panel, with who or what started each run
 - ✅ **Sign-in** — one password for the instance, API tokens, session timeout,
   rate limiting, server-side reset; cross-site requests refused (off by
   default on the desktop app)
@@ -141,8 +141,8 @@ These are the complete, genuinely useful free product. Nothing here is crippled.
 ## Enterprise capabilities
 
 Enterprise lives in the private `sfs-enterprise` repository as one plugin
-package. Licensing and the TM1 modeling and Power BI operations packs are
-built; user accounts, roles and the rest are planned.
+package. Licensing, people and permissions, and the TM1 modeling and Power BI
+operations packs are built; the rest is planned.
 
 > **Commitment:** functionality already published in the open repository will not
 > be retroactively removed from it. The SQL and Ibis pushdown engines and the
@@ -161,10 +161,10 @@ Rows marked *Core (open)* are open-core work that enterprise builds on.
 | **Power BI operations** — multi-model orchestration, refresh history | ✅ | Enterprise | `sfs-plugin-powerbi-ops`; partition management over XMLA evaluated, not built. |
 | **Sign-in — protecting the instance**: one password (first-run setup code or `SFS_PASSWORD`), API tokens, session timeout and sign-out, rate limiting, server-side reset; WebSocket, Explore and the reports viewer covered; cross-site requests refused | ✅ | Core (open) | `app/auth/`. Basic safety, not a paid feature: node code is shell-equivalent. |
 | **Auth interface** — replaceable providers, permission catalogue, every route guarded | ✅ | Core (open) | `api.register_auth_provider()`; `app/auth/permissions.py`; docs/PLUGINS.md "Sign-in providers". |
-| **User accounts** — several people with their own sign-in | ⬜ | Enterprise | A provider on the auth interface; reuses core's sessions and tokens. |
+| **User accounts** — several people with their own sign-in | ✅ | Enterprise | `sfs-plugin-access`, a provider on the auth interface; reuses core's sessions and tokens. Invitation and reset links, turn off, delete. |
 | **Auth — SSO** (Entra ID, Okta, Google; OIDC/SAML) | ⬜ | Enterprise | The #1 enterprise procurement ask. Extra endpoints through the provider's `routes()`. |
-| **RBAC** (viewer / editor / admin; per-project permissions) | ⬜ | Enterprise | Roles are sets of catalogue permissions; edit access stays equivalent to shell access. |
-| **Audit log** — who signed in, changed and ran what | ⬜ | Enterprise | Builds on the principal each request carries. |
+| **RBAC** (viewer / operator / editor / admin; per-project roles; who may use which connection) | ✅ | Enterprise | `sfs-plugin-access`. The checks and the screens are in core, unused without a provider. Roles are sets of catalogue permissions; edit access stays equivalent to shell access. |
+| **Audit log** — who signed in, changed and ran what | ✅ | Enterprise | `sfs-plugin-access` stores, filters and exports the events core emits. |
 | **Publish from desktop** — prototype and test on the desktop app, then push flows to a server | ⬜ | Core (open) | One instance pushing to another with an API token: a preview of new/changed flows and of connections the server lacks; connections matched by name, so each side points at its own databases; no credentials sent. Builds on project export/import. |
 | **Versioning and approvals** — every publish kept as a version; rollback; approval before a flow runs on schedule | ⬜ | Enterprise | Who may publish into which project comes from RBAC; publishes are recorded in the audit log. |
 | **Isolated plugin runtime** — separate venv per plugin, Arrow file handoff | ✅ | Core (open) | DONE — `app/engine/runtime.py`, exposed to plugins as `api.run_isolated()`. |

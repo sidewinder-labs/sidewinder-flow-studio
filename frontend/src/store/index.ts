@@ -196,10 +196,13 @@ export const useStore = create<AppState>((set, get) => ({
 
   openProject: async (id) => {
     if (isLive()) await flushLive().catch(() => {})
-    const { seq, versions, locks, unsaved, ...project } = await api.projects.live(id)
+    const { seq, versions, locks, unsaved, access, ...project } = await api.projects.live(id)
     stopLive()
     set({ activeProject: project, activeFlowId: project.flows[0]?.id ?? null, selectedNodeId: null, execState: {}, running: false })
-    startLive(id, { seq, versions, locks, unsaved, flows: project.flows }, { local: flowsOnScreen, apply: applyRemote })
+    startLive(id, { seq, versions, locks, unsaved, flows: project.flows }, {
+      local: flowsOnScreen, apply: applyRemote,
+      reopen: () => { get().openProject(id).catch(() => get().closeProject()) },
+    }, access)
   },
 
   closeProject: () => {
@@ -215,7 +218,7 @@ export const useStore = create<AppState>((set, get) => ({
 
   saveProject: async (opts) => {
     let { activeProject } = get()
-    if (!activeProject) return
+    if (!activeProject || !useLive.getState().access.edit) return
     // Sync latest canvas state into store before saving
     if (_getNodes && _getEdges && get().activeFlowId) {
       const nodes = _getNodes()
@@ -523,8 +526,8 @@ export const useStore = create<AppState>((set, get) => ({
 
   // ── Metadata ───────────────────────────────────────────────────────────────
 
-  loadConnections: async () => set({ connections: await api.connections.list() }),
-  loadVariables: async () => set({ variables: await api.metadata.listVars() }),
+  loadConnections: async () => set({ connections: await api.connections.list().catch(notAllowed) }),
+  loadVariables: async () => set({ variables: await api.metadata.listVars().catch(notAllowed) }),
 
   // ── Execution ──────────────────────────────────────────────────────────────
 
@@ -747,4 +750,10 @@ export const useStore = create<AppState>((set, get) => ({
 }))
 
 // Whatever changed the flows (a panel, the canvas, a menu), the server hears of it
+/** A list this person's role doesn't include is empty for them. */
+function notAllowed(e: unknown): never[] {
+  if (/^API 403/.test(String((e as Error)?.message))) return []
+  throw e
+}
+
 useStore.subscribe((s, prev) => { if (s.activeProject !== prev.activeProject) touchLive() })

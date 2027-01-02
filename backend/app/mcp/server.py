@@ -7,6 +7,7 @@ clients that only read text."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import math
@@ -87,24 +88,42 @@ async def _caller(ctx: Context, permission: str) -> str:
     request to SFS; each tool needs the permission its UI counterpart needs."""
     from app.auth.permissions import CATALOGUE
     from app.auth.providers import get_provider
+    from app.auth.access import EVERY, Access, set_access
+    from app.auth.permissions import SHARED
     provider = get_provider()
     principal = await provider.authenticate(ctx.request_context.request)
     if principal is None:
         raise Refused("signed_out", "This API token is no longer valid. Make a new one in SFS: Meta → Settings → Sign-in.")
-    if not provider.authorize(principal, permission):
+    set_access(Access(principal, provider))                  # the tool checks the project it touches
+    _permission.set(permission)
+    if not provider.authorize(principal, permission, project=EVERY if permission in SHARED else None):
         raise Refused("forbidden", f"This account may not do that ({CATALOGUE[permission].lower()}).")
     params = ctx.session.client_params
     name = (params.client_info.name if params and params.client_info else "") or "agent"
-    return "agent:" + "".join(c if c.isalnum() or c in "-_. " else "-" for c in name)[:60].strip()
+    name = "".join(c if c.isalnum() or c in "-_. " else "-" for c in name)[:60].strip()
+    return f"agent:{name}" + (f" ({principal.login})" if principal.login else "")
 
 
 # ── Flows as agents see them ─────────────────────────────────────────────────
 
+_permission: contextvars.ContextVar[str] = contextvars.ContextVar("sfs_mcp_permission", default="projects.view")
+
+
+def _projects(permission: str = "projects.view") -> list[dict]:
+    """The projects the caller may do this in."""
+    from app.auth.access import access
+    return [p for p in project_service.list_projects() if access().can(permission, project=p["id"])]
+
+
 def _find(flow_id: str) -> tuple[dict, dict]:
-    """(project, flow) from the working copies."""
-    for p in project_service.list_projects():
+    """(project, flow) from the working copies, if the caller may do there
+    what the tool does."""
+    from app.auth.access import access, refusal
+    for p in _projects():
         for f in flow_ops.live_flows(p["id"]):
             if f["id"] == flow_id:
+                if not access().can(_permission.get(), project=p["id"]):
+                    raise Refused("forbidden", refusal(_permission.get(), project=p["id"]))
                 return p, f
     raise Refused("not_found", f"There is no flow '{flow_id}'. Call list_flows for the flows and their ids.")
 
@@ -202,6 +221,22 @@ def _tail(text: str) -> str:
     return text if len(text) <= MAX_ERROR_CHARS else "[…] " + text[-MAX_ERROR_CHARS:]
 
 
+def _runnable(flow_id: str) -> tuple[dict, dict]:
+    """(project, flow) to run: the working copy for people who can edit it, else
+    the saved flow, with the connections it uses."""
+    from app.auth.access import access, everything_for, set_access
+    p, f = _find(flow_id)
+    me = access()
+    if me.can("projects.edit", project=p["id"]):
+        return p, f
+    saved = (project_service.get_project(p["id"]) or {}).get("flows", [])
+    f = next((x for x in saved if x["id"] == flow_id), None)
+    if f is None:
+        raise Refused("forbidden", "This flow hasn't been saved yet, so only people who can edit it can run it.")
+    set_access(everything_for(me.principal))
+    return p, f
+
+
 async def _run(actor: str, project: dict, flow: dict, wait_s: float, only: set[str] | None,
                extra: dict) -> tuple[str, dict]:
     from app.engine import active_runs
@@ -254,7 +289,7 @@ def build(version: str = "") -> MCPServer:
         """List every flow in SFS: id, name, project, number of nodes and how its last run went."""
         async def work(_):
             last, flows = await _last_runs(), []
-            for p in project_service.list_projects():
+            for p in _projects():
                 for f in flow_ops.live_flows(p["id"]):
                     flows.append({"id": f["id"], "name": f.get("name"), "project_id": p["id"], "project": p["name"],
                                   "nodes": len(f["nodes"]), "last_run": last.get(f["id"])})
@@ -389,7 +424,7 @@ def build(version: str = "") -> MCPServer:
         and errors. If any of it writes outside SFS (database, file, web service, report) it is refused until you ask
         the person and pass confirm=true."""
         async def work(actor):
-            p, f = _find(flow_id)
+            p, f = _runnable(flow_id)
             _node(f, node_id)
             run_these, reused = run_service.nodes_to_run(p["id"], f, node_id)
             _need_confirm(f, run_these, confirm, always=False)
@@ -404,7 +439,7 @@ def build(version: str = "") -> MCPServer:
         """Run the whole flow, writes to databases and files included. Always needs confirm=true: ask the person first.
         Without it, the answer lists what the flow writes, and nothing runs."""
         async def work(actor):
-            p, f = _find(flow_id)
+            p, f = _runnable(flow_id)
             _need_confirm(f, {n["id"] for n in f["nodes"]}, confirm, always=True)
             return await _run(actor, p, f, wait_seconds, None, {})
         return await _answer(ctx, "flows.run", work)
@@ -443,10 +478,11 @@ def build(version: str = "") -> MCPServer:
         """The saved connections cells can read from and write to, by name and type. Never includes credentials."""
         async def work(_):
             from app import connectors
+            from app.auth.access import access
             from app.core.database import AsyncSessionLocal
             from app.services.connection_service import list_connections
             async with AsyncSessionLocal() as db:
-                rows = await list_connections(db)
+                rows = [c for c in await list_connections(db) if access().can("connections.use", connection=c.name)]
             out = []
             for c in rows:
                 t = connectors.get(c.dialect)
@@ -482,7 +518,8 @@ async def _resource(ctx: Context, read) -> str:
 
 
 def _pick_project(wanted: str | None) -> dict:
-    projects = project_service.list_projects()
+    from app.auth.access import EVERY, access
+    projects = _projects("projects.edit")
     if wanted:
         found = [p for p in projects if wanted in (p["id"], p["name"])]
         if len(found) != 1:
@@ -491,6 +528,8 @@ def _pick_project(wanted: str | None) -> dict:
                           projects=[{"id": p["id"], "name": p["name"]} for p in projects])
         return found[0]
     if not projects:
+        if not access().can("projects.edit", project=EVERY):
+            raise Refused("forbidden", "This account can't edit any project, or create one.")
         # Its default empty flow stays: a project always has one
         return project_service.create_project("My project")
     if len(projects) > 1:
@@ -498,7 +537,7 @@ def _pick_project(wanted: str | None) -> dict:
         projects = [p for p in projects if p["id"] in open_now]
         if len(projects) != 1:
             raise Refused("ambiguous", "Say which project: more than one exists and not exactly one is open.",
-                          projects=[{"id": p["id"], "name": p["name"]} for p in project_service.list_projects()])
+                          projects=[{"id": p["id"], "name": p["name"]} for p in _projects("projects.edit")])
     return projects[0]
 
 

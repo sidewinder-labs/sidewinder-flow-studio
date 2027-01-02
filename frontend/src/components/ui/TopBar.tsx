@@ -10,6 +10,9 @@ import { OPEN_PLUGINS, PluginsDialog, type PluginsFilter } from '@/components/pl
 import { openHelp } from '@/components/help/HelpPanel'
 import { ReportsButton } from '@/components/reports/ReportsButton'
 import { UnsavedChip } from './UnsavedChip'
+import { AccountMenu } from '@/components/auth/AccountMenu'
+import { useCan } from '@/components/auth/useCan'
+import { useLive } from '@/live/live'
 
 export function TopBar() {
   const {
@@ -21,6 +24,9 @@ export function TopBar() {
     runError, clearRunError,
     view, openExplore, closeExplore,
   } = useStore()
+
+  const can = useCan(), mayCreate = can('projects.edit', true)
+  const { edit, run } = useLive((s) => s.access)
 
   const [showProjects, setShowProjects] = useState(false)
   const [showAbout, setShowAbout] = useState(false)
@@ -109,6 +115,7 @@ export function TopBar() {
 
   const startRename = (e: React.MouseEvent, flowId: string, currentName: string) => {
     e.stopPropagation()
+    if (!edit) return
     setEditingFlowId(flowId)
     setEditingName(currentName)
     setTimeout(() => renameInputRef.current?.select(), 50)
@@ -163,9 +170,9 @@ export function TopBar() {
       return (
         <div className="fixed z-[9000] w-44 bg-surface-raised border border-canvas-border rounded-lg shadow-node py-1"
              style={{ left: flowMenu.x, top: flowMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
-          <button className={item} onClick={(e) => { setFlowMenu(null); startRename(e, f.id, f.name) }}><Pencil size={11} /> Rename</button>
+          {edit && <button className={item} onClick={(e) => { setFlowMenu(null); startRename(e, f.id, f.name) }}><Pencil size={11} /> Rename</button>}
           <button className={item} onClick={() => { setFlowMenu(null); exportBundle(activeProject.id, f.id) }}><Download size={11} /> Export flow</button>
-          {activeProject.flows.length > 1 && (
+          {edit && activeProject.flows.length > 1 && (
             <button className={`${item} text-red-300`} onClick={() => {
               setFlowMenu(null)
               setDeleting({ kind: 'flow', projectId: activeProject.id, flowId: f.id, name: f.name })
@@ -223,7 +230,7 @@ export function TopBar() {
 
         {showProjects && (
           <div className="absolute top-full left-0 mt-1 w-72 bg-surface-raised border border-canvas-border rounded-xl shadow-node z-50 overflow-hidden">
-            <div className="p-2 border-b border-canvas-border">
+            {mayCreate && <div className="p-2 border-b border-canvas-border">
               <div className="flex gap-1">
                 <input
                   className="input flex-1 text-xs py-1"
@@ -237,7 +244,7 @@ export function TopBar() {
                   <Plus size={12} />
                 </button>
               </div>
-            </div>
+            </div>}
             {trash !== null ? (
               <div>
                 <div className="flex items-center gap-2 px-3 py-2 border-b border-canvas-border">
@@ -295,7 +302,7 @@ export function TopBar() {
                     >
                       <Download size={12} />
                     </button>
-                    <button
+                    {can('projects.edit') && <button
                       className="hidden group-hover:block text-subtle hover:text-red-400"
                       title="Delete project"
                       onClick={(e) => {
@@ -305,12 +312,12 @@ export function TopBar() {
                       }}
                     >
                       <Trash2 size={12} />
-                    </button>
+                    </button>}
                   </div>
                 ))
               )}
             </div>
-            {examples.length > 0 && (
+            {mayCreate && examples.length > 0 && (
               <div className="border-t border-canvas-border">
                 <div className="px-3 pt-2 pb-1 text-xs text-subtle uppercase tracking-wider">Start from an example</div>
                 <div className="max-h-40 overflow-y-auto pb-1">
@@ -329,11 +336,11 @@ export function TopBar() {
               </div>
             )}
             <div className="border-t border-canvas-border p-2 flex gap-1 flex-wrap">
-              <button className="btn-ghost flex-1 text-xs text-muted justify-center gap-1.5" onClick={() => startImport(false)}
+              {mayCreate && <button className="btn-ghost flex-1 text-xs text-muted justify-center gap-1.5" onClick={() => startImport(false)}
                       title="Import a .sfs.json export as a new project">
                 <Upload size={11} /> Import
-              </button>
-              {activeProject && (
+              </button>}
+              {activeProject && edit && (
                 <button className="btn-ghost flex-1 text-xs text-muted justify-center gap-1.5" onClick={() => startImport(true)}
                         title={`Import the flows of a .sfs.json export into ${activeProject.name}`}>
                   <Upload size={11} /> Import flows
@@ -347,9 +354,9 @@ export function TopBar() {
                   Close project
                 </button>
               )}
-              <button className="btn-ghost flex-1 text-xs text-muted justify-center gap-1.5" onClick={openTrash}>
+              {can('projects.edit') && <button className="btn-ghost flex-1 text-xs text-muted justify-center gap-1.5" onClick={openTrash}>
                 <Trash2 size={11} /> Trash
-              </button>
+              </button>}
             </div>
             </>)}
           </div>
@@ -374,8 +381,8 @@ export function TopBar() {
               <div
                 className={`w-1.5 h-1.5 rounded-full shrink-0 cursor-pointer
                   ${f.active ? 'bg-status-ok' : 'bg-subtle'}`}
-                title={f.active ? 'Active — click to deactivate' : 'Inactive — click to activate'}
-                onClick={(e) => { e.stopPropagation(); toggleFlowActive(f.id) }}
+                title={(f.active ? 'Active' : 'Inactive') + (!edit ? '' : f.active ? ' — click to deactivate' : ' — click to activate')}
+                onClick={(e) => { e.stopPropagation(); if (edit) toggleFlowActive(f.id) }}
               />
 
               {/* Flow name — double-click to rename */}
@@ -409,7 +416,7 @@ export function TopBar() {
                 </span>
               )}
 
-              {activeProject.flows.length > 1 && (
+              {edit && activeProject.flows.length > 1 && (
                 <span
                   className="opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:text-red-400 ml-0.5 leading-none transition-opacity"
                   title="Delete flow"
@@ -424,21 +431,21 @@ export function TopBar() {
             </div>
           ))}
 
-          <button
+          {edit && <button
             className="btn-ghost px-2 py-1 text-xs shrink-0"
             onClick={addFlow}
             title="Add new flow"
           >
             <Plus size={11} />
-          </button>
+          </button>}
         </div>
       )}
 
       {/* Right actions */}
       <div className="flex items-center gap-2 ml-auto shrink-0">
-        <button className="btn-ghost" onClick={() => setShowPlugins(true)} title="Plugins: install, update, licence">
+        {can('plugins.view') && <button className="btn-ghost" onClick={() => setShowPlugins(true)} title="Plugins: install, update, licence">
           <Puzzle size={15} />
-        </button>
+        </button>}
         <button className="btn-ghost" onClick={() => openHelp()} title="Help: functions, engines, examples (F1)">
           <HelpCircle size={15} />
         </button>
@@ -452,17 +459,17 @@ export function TopBar() {
         <ReportsButton />
         {activeProject && (
           <>
-            <button
+            {edit && <button
               className="btn-ghost"
               onClick={() => saveProject({ ask: true })}
               title="Save project (Ctrl+S)"
             >
               <Save size={14} />
-            </button>
+            </button>}
 
             <UnsavedChip />
 
-            {running ? (
+            {!run ? null : running ? (
               <button
                 className="btn-danger flex items-center gap-1.5"
                 onClick={async () => {
@@ -498,6 +505,7 @@ export function TopBar() {
             )}
           </>
         )}
+        <AccountMenu />
       </div>
     </header>
     </>

@@ -7,6 +7,7 @@ import { memo, useState, useRef, useEffect } from 'react'
 import { NodeResizer } from '@xyflow/react'
 import type { DataNodeProps } from './nodeProps'
 import { useStore } from '@/store'
+import { useLive } from '@/live/live'
 
 export interface AnnotationData {
   text: string
@@ -32,6 +33,7 @@ export const ANNOTATION_COLORS: Record<string, { bg: string; border: string; tex
 
 export const AnnotationNode = memo(({ id, data, selected }: DataNodeProps<AnnotationData>) => {
   const { activeFlowId, updateNodeData } = useStore()
+  const mayEdit = useLive((s) => s.access.edit)
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(data.text ?? 'Note')
   const areaRef = useRef<HTMLTextAreaElement>(null)
@@ -57,7 +59,7 @@ export const AnnotationNode = memo(({ id, data, selected }: DataNodeProps<Annota
   return (
     <>
       <NodeResizer
-        isVisible={selected}
+        isVisible={selected && mayEdit}
         minWidth={120}
         minHeight={60}
         lineClassName="!border-slate-500"
@@ -71,10 +73,10 @@ export const AnnotationNode = memo(({ id, data, selected }: DataNodeProps<Annota
           minWidth: 120,
           minHeight: 60,
         }}
-        onDoubleClick={() => setEditing(true)}
+        onDoubleClick={() => mayEdit && setEditing(true)}
       >
         {/* Color swatch — click to cycle palette (only when selected) */}
-        {selected && (
+        {selected && mayEdit && (
           <button
             onClick={cycleColor}
             title="Change color"

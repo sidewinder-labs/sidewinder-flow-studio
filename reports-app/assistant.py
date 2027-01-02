@@ -90,7 +90,8 @@ def problems_page():
                "or use something Streamlit has deprecated or removed. Run it after an update.")
     if st.button("Check all reports", type="primary"):
         with st.spinner("Rendering every report…"):
-            st.session_state["problems"] = check()
+            mine = st.session_state.get("visible_reports")
+            st.session_state["problems"] = [r for r in check() if mine is None or r["name"] in mine]
     results = st.session_state.get("problems")
     if results is None:
         return

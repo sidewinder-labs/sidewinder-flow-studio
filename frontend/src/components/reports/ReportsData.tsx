@@ -4,6 +4,7 @@
  * ones, folders and descriptions as the viewer shows them, dropping, and
  * compacting the file. See app.services.report_service.
  */
+import { useCan } from '@/components/auth/useCan'
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Archive, ExternalLink, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { api, type ReportItem, type ReportWriter, type ReportsData } from '@/utils/api'
@@ -65,6 +66,7 @@ function Writers({ writers, onOpen }: { writers: ReportWriter[]; onOpen: (w: Rep
 type Filter = 'all' | 'orphaned' | 'stale' | 'clash'
 
 export function ReportsPage({ onNavigate }: { onNavigate?: () => void }) {
+  const can = useCan()
   const { activeProject, openProject, setActiveFlow, setSelectedNode } = useStore()
   const [viewer] = useReportViewer()
   const [data, setData] = useState<ReportsData | null>(null)
@@ -152,11 +154,11 @@ export function ReportsPage({ onNavigate }: { onNavigate?: () => void }) {
         <span className="text-slate-300">{bytes(data.file_bytes)} on disk
           {data.reclaimable_bytes > 0 && <span className="text-subtle"> · about {bytes(data.reclaimable_bytes)} reclaimable</span>}</span>
         <button className="btn-ghost" onClick={load} title="Refresh"><RefreshCw size={12} /></button>
-        <button className="btn-ghost border border-canvas-border flex items-center gap-1.5" disabled={!chosen.length || busy}
-                onClick={() => setConfirm('drop')}><Trash2 size={12} /> Delete{chosen.length ? ` (${chosen.length})` : ''}</button>
-        <button className="btn-ghost border border-canvas-border flex items-center gap-1.5" disabled={busy}
+        {can('projects.edit') && <button className="btn-ghost border border-canvas-border flex items-center gap-1.5" disabled={!chosen.length || busy}
+                onClick={() => setConfirm('drop')}><Trash2 size={12} /> Delete{chosen.length ? ` (${chosen.length})` : ''}</button>}
+        {can('settings.admin') && <button className="btn-ghost border border-canvas-border flex items-center gap-1.5" disabled={busy}
                 title="Copy the reports into a fresh file, which gives back the space of deleted reports"
-                onClick={() => setConfirm('compact')}><Archive size={12} /> Compact</button>
+                onClick={() => setConfirm('compact')}><Archive size={12} /> Compact</button>}
       </div>
       {notice && <div className="rounded bg-surface p-2 text-slate-300">{notice}</div>}
       {error && <div className="rounded bg-red-950/30 p-2 text-red-300">{error}</div>}
@@ -181,8 +183,8 @@ export function ReportsPage({ onNavigate }: { onNavigate?: () => void }) {
                     <span className="text-slate-200 truncate" title={r.name}>{r.title}</span>
                     {link && <a href={link} target="_blank" rel="noreferrer" className="text-accent" title="Open in the report viewer">
                       <ExternalLink size={11} /></a>}
-                    <button className="text-subtle hover:text-slate-300" title="Folder, description and tags"
-                            onClick={() => setEditing(r)}><Pencil size={11} /></button>
+                    {can('projects.edit') && <button className="text-subtle hover:text-slate-300" title="Folder, description and tags"
+                            onClick={() => setEditing(r)}><Pencil size={11} /></button>}
                   </div>
                   {r.description && <div className="text-subtle truncate">{r.description}</div>}
                   <div className="flex flex-wrap gap-1 mt-0.5">

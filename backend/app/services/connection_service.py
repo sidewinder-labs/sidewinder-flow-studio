@@ -402,6 +402,31 @@ def _metadata_engine():
     return _sync_engines[url]
 
 
+def connection_names() -> set[str]:
+    from sqlalchemy import select as _select
+    from sqlalchemy.orm import Session
+    with Session(_metadata_engine()) as s:
+        return set(s.execute(_select(Connection.name)).scalars())
+
+
+def limit_maps(maps: dict) -> dict:
+    """The connections a run may use: one its person may not stays in the maps
+    as unusable, so only a node that asks for it fails, saying why."""
+    from app.auth.access import access, refusal
+    a = access()
+    if not a.limited:
+        return maps
+    out = {k: dict(v) if isinstance(v, dict) else v for k, v in maps.items()}
+    for name in out["dialects"]:
+        if not a.can("connections.use", connection=name):
+            why = refusal("connections.use", connection=name)
+            out["urls"][name] = BROKEN_URL_PREFIX + why
+            out["broken"][name] = why
+            for m in ("storage", "cargs", "write_opts"):
+                out[m].pop(name, None)
+    return out
+
+
 def plugin_connection(name: str, dialect: str | None = None) -> dict:
     """{"name", "dialect", **fields} of one connection, for plugin engines at run
     time (RegistryAPI.get_connection). Read when a node asks, so a broken
@@ -411,6 +436,9 @@ def plugin_connection(name: str, dialect: str | None = None) -> dict:
     from app.engine.registry import connection_type
     if not name:
         raise ValueError("No connection chosen: pick one in the node's Connection field.")
+    from app.auth.access import access, refusal
+    if not access().can("connections.use", connection=name):
+        raise ValueError(refusal("connections.use", connection=name))
     with Session(_metadata_engine()) as s:
         conn = s.execute(_select(Connection).where(Connection.name == name)).scalar_one_or_none()
         if conn is None:

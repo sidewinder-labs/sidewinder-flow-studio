@@ -61,9 +61,9 @@ async def sources(db: AsyncSession = Depends(get_db)):
     """What report code can read: connections (names and dialects only),
     persisted tables, node outputs and reports."""
     from app.api.explore import list_sources
-    from app.services import report_service
     out = await list_sources(db)
-    reports = await run_in_threadpool(report_service.list_reports)
+    from app.api.reports import reports as list_reports
+    reports = await list_reports()
     return {
         "connections": out["connections"],
         "persisted": out.get("persisted", []),

@@ -11,6 +11,7 @@ import { openPlugins } from '@/components/plugins/PluginsDialog'
 import type { ConnectionType } from '@/utils/api'
 import { AgentProvidersPanel } from './AgentProvidersPanel'
 import { SettingsPanel } from './SettingsPanel'
+import { useCan } from '@/components/auth/useCan'
 import { PersistedDataPanel } from '@/components/persist/PersistedData'
 import { ReportsDataPanel } from '@/components/reports/ReportsData'
 import { useEffect as _useEffect, useState as _useState } from 'react'
@@ -42,7 +43,8 @@ function RunsPanel() {
             {r.attempt > 1 && <span className="text-amber-400">try {r.attempt}</span>}
           </div>
           <div className="flex items-center gap-2 text-subtle">
-            {r.started_at && <span>{new Date(r.started_at).toLocaleString()}</span>}
+            {r.started_by && <span className="truncate text-muted" title={`Started by ${r.started_by}`}>{r.started_by} ·</span>}
+            {r.started_at && <span>{new Date(/Z|[+-]\d\d:\d\d$/.test(r.started_at) ? r.started_at : `${r.started_at}Z`).toLocaleString()}</span>}
             {r.duration_ms != null && <span>· {(r.duration_ms/1000).toFixed(1)}s</span>}
             {r.nodes_ok != null && <span>· {r.nodes_ok}✓{r.nodes_error ? ` ${r.nodes_error}✗` : ''}</span>}
           </div>
@@ -56,8 +58,15 @@ function RunsPanel() {
 
 export function MetadataPanel() {
   const { connections, variables, loadConnections, loadVariables } = useStore()
-  const [tab, setTab] = useState<'conn' | 'vars' | 'ai' | 'runs' | 'lib' | 'data' | 'reports' | 'settings'>('conn')
+  const can = useCan(), editConn = can('connections.edit'), editVars = can('variables.edit')
+  const [picked, setTab] = useState<'conn' | 'vars' | 'ai' | 'runs' | 'lib' | 'data' | 'reports' | 'settings'>('conn')
   const { reports: hasReports } = useFeatures()
+  // Tabs this person's role includes; Settings always holds their own
+  const tabs = ([['conn', 'Connections', 'connections.view'], ['vars', 'Variables', 'variables.view'], ['ai', 'AI', 'settings.admin'],
+    ['runs', 'Runs', 'runs.view'], ['lib', 'Library', 'library.view'], ['data', 'Persisted', 'data.view'],
+    ...(hasReports ? [['reports', 'Reports', 'data.view']] as const : []), ['settings', 'Settings', '']] as const)
+    .filter(([, , needs]) => !needs || can(needs))
+  const tab = tabs.some(([t]) => t === picked) ? picked : tabs[0][0]
   const [libOpen, setLibOpen] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -183,8 +192,7 @@ export function MetadataPanel() {
   return (
     <div className="p-4 space-y-3">
       <div className="grid grid-cols-3 gap-1 bg-canvas-bg rounded-lg p-1">
-        {([['conn','Connections'],['vars','Variables'],['ai','AI'],['runs','Runs'],['lib','Library'],['data','Persisted'],
-           ...(hasReports ? [['reports','Reports']] as const : []),['settings','Settings']] as const).map(([t,l]) => (
+        {tabs.map(([t,l]) => (
           <button key={t} onClick={() => setTab(t)}
             className={`flex-1 py-1.5 rounded text-xs font-medium transition-colors
               ${tab === t ? 'bg-surface-raised text-accent' : 'text-muted hover:text-slate-300'}`}>
@@ -214,17 +222,17 @@ export function MetadataPanel() {
                     {connectorFor[c.dialect].installed ? 'Restart to load ' : 'Install '}{connectorFor[c.dialect].name}
                   </button>
                 )}
-                <button onClick={() => testConn(c.id)} className="btn-ghost p-1" title="Test">
+                {can('connections.use') && <button onClick={() => testConn(c.id)} className="btn-ghost p-1" title="Test">
                   {testRes[c.id] === null ? <div className="w-3 h-3 border border-accent border-t-transparent rounded-full animate-spin" /> :
                    testRes[c.id] === true  ? <Check size={12} className="text-status-ok" /> :
                    testRes[c.id] === false ? <X size={12} className="text-status-error" /> :
                    <TestTube2 size={12} />}
-                </button>
-                <button onClick={() => startEdit(c)} className="btn-ghost p-1" title="Edit">
+                </button>}
+                {editConn && <><button onClick={() => startEdit(c)} className="btn-ghost p-1" title="Edit">
                   <Pencil size={12} />
                 </button>
                 <button onClick={async () => { await api.connections.delete(c.id); loadConnections() }}
-                  className="btn-ghost p-1 text-red-400" title="Delete"><Trash2 size={12} /></button>
+                  className="btn-ghost p-1 text-red-400" title="Delete"><Trash2 size={12} /></button></>}
               </div>
               <div className="text-xs text-muted font-mono">
                 {c.host}{c.port ? `:${c.port}` : ''}{c.database ? `/${c.database}` : ''}
@@ -232,7 +240,7 @@ export function MetadataPanel() {
               {testMsg[c.id] && testRes[c.id] !== null && (
                 <div className={`text-[11px] break-words ${testRes[c.id] ? 'text-status-ok' : 'text-red-300'}`}>{testMsg[c.id]}</div>
               )}
-              {c.needs_credentials && (
+              {editConn && c.needs_credentials && (
                 <button onClick={() => startEdit(c)}
                   className="text-[11px] rounded px-1.5 py-0.5 bg-amber-500/15 text-amber-300 flex items-center gap-1"
                   title="Imported without its credentials. Edit to enter them.">
@@ -242,7 +250,7 @@ export function MetadataPanel() {
             </div>
           ))}
 
-          {showAdd ? (
+          {!editConn ? null : showAdd ? (
             <div className="rounded-lg border border-accent/30 p-3 space-y-2">
               {editingId && <div className="text-xs text-accent font-medium">Editing connection</div>}
               <div className="grid grid-cols-2 gap-2">
@@ -312,12 +320,12 @@ export function MetadataPanel() {
             <button className="btn-ghost w-full justify-center border border-dashed border-canvas-border"
               onClick={() => setShowAdd(true)}><Plus size={12} /> Add Connection</button>
           )}
-          <div className="flex gap-2">
+          {editConn && <div className="flex gap-2">
             <button className="btn-ghost flex-1 justify-center text-xs gap-1" onClick={exportConns}
               title="Names, hosts and options of every connection, plus variables. No passwords or secret options.">
               <Download size={11} /> Export connections</button>
             <button className="btn-ghost flex-1 justify-center text-xs gap-1" onClick={importConns}><Upload size={11} /> Import</button>
-          </div>
+          </div>}
           {ioError && <div className="text-xs text-red-300">{ioError}</div>}
           {connImport && <ConnectionImport bundle={connImport} onClose={() => setConnImport(null)}
                                            onDone={() => { loadConnections(); loadVariables() }} />}
@@ -333,19 +341,19 @@ export function MetadataPanel() {
                 <div className="text-xs text-slate-300 truncate">{v.value}</div>
                 {v.description && <div className="text-xs text-muted">{v.description}</div>}
               </div>
-              <button onClick={async () => { await api.metadata.deleteVar(v.id); loadVariables() }}
-                className="btn-ghost p-1 text-red-400 shrink-0"><Trash2 size={12} /></button>
+              {editVars && <button onClick={async () => { await api.metadata.deleteVar(v.id); loadVariables() }}
+                className="btn-ghost p-1 text-red-400 shrink-0"><Trash2 size={12} /></button>}
             </div>
           ))}
 
           <p className="text-[11px] text-subtle">Variables are plain text and export with connections: don't put secrets in them.</p>
-          <div className="rounded-lg border border-canvas-border p-3 space-y-2">
+          {editVars && <div className="rounded-lg border border-canvas-border p-3 space-y-2">
             <div><label className="label">Key</label>
               <input className="input font-mono" value={varForm.key} onChange={(e) => setVarForm({...varForm,key:e.target.value})} placeholder="MY_VAR" /></div>
             <div><label className="label">Value</label>
               <input className="input" value={varForm.value} onChange={(e) => setVarForm({...varForm,value:e.target.value})} /></div>
             <button className="btn-pri w-full" onClick={addVar}><Plus size={12} /> Add Variable</button>
-          </div>
+          </div>}
         </>
       )}
       {tab === 'ai' && <AgentProvidersPanel />}

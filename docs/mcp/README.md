@@ -10,8 +10,9 @@ the code it reads and writes, and the previews and errors it asks for.
 ## Set up
 
 **1. An API token.** In SFS: **Meta → Settings → Sign-in → API tokens**. Skip
-this where sign-in is off. The token can do what you can do in SFS, node code
-included, so treat it like your password.
+this where sign-in is off. The token can do what you can do in SFS and no more, node code
+included, so treat it like your password. Where people have roles, an agent sees
+your projects and connections, and its runs are in the history as run for you.
 
 **2. Connect the agent.** Two ways, with the same tools.
 

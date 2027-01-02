@@ -58,11 +58,17 @@ function NodeProperties({ nodeId }: { nodeId: string }) {
   }
 }
 
+/** Everything in it disabled, for people who can't change the project. The
+ *  code editors take `readOnly` themselves: they aren't form controls. */
+function ReadOnly({ when, children }: { when: boolean; children: React.ReactNode }) {
+  return when ? <fieldset disabled className="h-full min-w-0 [&_button]:opacity-50">{children}</fieldset> : <>{children}</>
+}
+
 /** A node's properties, with who else is on it. Typing here locks the node, so
  *  agents wait; a change by someone else shows at once. */
 function LiveNodeProperties({ nodeId }: { nodeId: string }) {
   const flowId = useStore((s) => s.activeFlowId)
-  const rev = useLive((s) => s.rev[nodeId] ?? 0)
+  const rev = useLive((s) => s.rev[nodeId] ?? 0), edit = useLive((s) => s.access.edit)
   useEffect(() => releaseNode, [nodeId])
   if (!flowId) return null
   const typing = () => editingNode(flowId, nodeId)
@@ -70,7 +76,7 @@ function LiveNodeProperties({ nodeId }: { nodeId: string }) {
     <div className="h-full flex flex-col" onKeyDownCapture={typing} onPasteCapture={typing} onChangeCapture={typing}
          onBlurCapture={(e) => { if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) releaseNode() }}>
       <NodeLiveBanner flowId={flowId} nodeId={nodeId} />
-      <div className="flex-1 min-h-0" key={rev}><NodeProperties nodeId={nodeId} /></div>
+      <div className="flex-1 min-h-0" key={rev}><ReadOnly when={!edit}><NodeProperties nodeId={nodeId} /></ReadOnly></div>
     </div>
   )
 }
@@ -82,6 +88,7 @@ export function Sidebar() {
     sidebarWidth, setSidebarWidth,
   } = useStore()
 
+  const edit = useLive((s) => s.access.edit)
   const isDragging = useRef(false)
   const dragStartX = useRef(0)
   const dragStartW = useRef(0)
@@ -203,7 +210,7 @@ export function Sidebar() {
             </div>
           )
         ) : sidebarTab === 'imports' ? (
-          <ImportsPanel />
+          <ReadOnly when={!edit}><ImportsPanel /></ReadOnly>
         ) : sidebarTab === 'output' ? (
           <OutputPanel />
         ) : (

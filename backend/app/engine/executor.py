@@ -187,6 +187,9 @@ def build_exec_context(
     def get_engine(conn_name: str):
         """A SQLAlchemy engine for one of your saved connections.
 
+        Where connections are limited to some people, a run of your own edits can
+        use only those open to you.
+
         Use it for anything SQLAlchemy can do: run statements, inspect tables,
         or pass it to pandas. For reading large tables, fast_read is much faster.
 
