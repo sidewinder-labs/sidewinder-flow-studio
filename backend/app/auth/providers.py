@@ -44,6 +44,9 @@ class AuthProvider:
 
     name = "base"
     sign_in_required = True
+    # Whether rights differ by project or connection. False: authorize() is
+    # only about the permission, and nothing is filtered.
+    scoped = False
 
     async def startup(self) -> None:
         """Called once when SFS starts, after the database is ready."""
@@ -52,11 +55,17 @@ class AuthProvider:
         """The principal behind a request or WebSocket, or None if not signed in."""
         return None
 
-    def authorize(self, principal: Principal, permission: str) -> bool:
+    def authorize(self, principal: Principal, permission: str, *, project: str | None = None,
+                  connection: str | None = None) -> bool:
+        """May they do this? project: a project's id; "*" for every project and
+        what belongs to none (creating one, shared variables and library); None
+        for "in at least one project". connection: a connection's name."""
         return principal.can(permission)
 
     async def status(self) -> dict:
-        """For the sign-in screen: {'needs_setup': bool, 'methods': [...], ...}."""
+        """For the sign-in screen: {'needs_setup': bool, 'methods': [...], ...}.
+        'features' turns on screens in Settings, whose data comes from routes()
+        (frontend/src/components/people): 'people', 'connection_access', 'audit'."""
         return {"needs_setup": False, "methods": []}
 
     async def login(self, conn: HTTPConnection, payload: dict) -> Principal:
@@ -71,6 +80,11 @@ class AuthProvider:
     def token_principal(self, token_name: str, principal_id: str) -> Principal | None:
         """The principal an API token acts as, or None to refuse it."""
         return None
+
+    async def recover(self, login: str | None, password: str) -> str:
+        """`python -m app.auth set-password`: set the password (of `login`) and
+        let them in again. Returns what was done. Raises ValueError."""
+        raise ValueError("Passwords aren't managed here.")
 
     def routes(self) -> "APIRouter | None":
         """Extra endpoints, mounted at /api/auth/provider/ (e.g. an SSO callback)."""

@@ -14,12 +14,14 @@ class Principal:
     permissions: frozenset[str] = field(default=ALL)
     via: str = ""                             # session | token | none — how it signed in
     session_hash: str | None = None           # the session, when via == "session"
+    login: str | None = None                  # unique sign-in name, where people have their own
 
     def can(self, permission: str) -> bool:
         return permission in self.permissions
 
     def public(self) -> dict:
-        return {"id": self.id, "name": self.name, "kind": self.kind, "via": self.via}
+        return {"id": self.id, "name": self.name, "kind": self.kind, "via": self.via,
+                **({"login": self.login} if self.login else {})}
 
 
 # No sign-in (desktop, or SFS_AUTH=none): one local user who may do everything.

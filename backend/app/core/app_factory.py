@@ -51,6 +51,8 @@ async def lifespan(app: FastAPI):
     if _extra is not None:
         app.include_router(_extra, prefix="/api/auth/provider", tags=["auth"],
                            dependencies=[Depends(guard("auth"))])
+        # Before the page route that answers every other GET (SERVE_STATIC)
+        app.router.routes.insert(0, app.router.routes.pop())
     try:
         from app.engine.active_runs import close_interrupted_runs
         await close_interrupted_runs()
@@ -132,6 +134,8 @@ def create_app() -> FastAPI:
     )
     # Outermost: refuse cross-site state changes and WebSockets before anything runs
     app.add_middleware(OriginCheck)
+    from app.auth.audit import AuditLog
+    app.add_middleware(AuditLog)
 
     app.include_router(projects.router, prefix="/api/projects", tags=["projects"], dependencies=[Depends(guard("projects"))])
     app.include_router(live.router, prefix="/api/projects", tags=["projects"], dependencies=[Depends(guard("projects"))])

@@ -25,7 +25,7 @@ async def connection_maps() -> dict:
     from app.core.database import AsyncSessionLocal
     from app.services import connection_service as cs
     async with AsyncSessionLocal() as db:
-        return cs.connection_maps(await cs.list_connections(db))
+        return cs.limit_maps(cs.connection_maps(await cs.list_connections(db)))
 
 
 async def run(project_id: str, flow: dict, maps: dict, *, actor: str = "user", run_id: str | None = None,
@@ -33,15 +33,21 @@ async def run(project_id: str, flow: dict, maps: dict, *, actor: str = "user", r
               only_nodes: set[str] | None = None) -> dict:
     """Run a flow and record it. Returns {run_id, status, error, duration_ms,
     results, output}. Failures are in the result, never raised."""
+    from app.auth import audit
+    from app.auth.access import access
     from app.core.database import AsyncSessionLocal
     from app.engine.executor import execute_flow
     from app.models.run_history import RunHistory
     from app.models.run_log import RunLog
 
     run_id = run_id or str(uuid.uuid4())
+    me = access().principal
+    agent = actor.removeprefix("agent:") if actor.startswith("agent:") else None
+    by = f"{agent} for {me.name}" if agent and me.login else agent or me.name
     async with AsyncSessionLocal() as db:
         db.add(RunHistory(id=run_id, project_id=project_id, flow_id=flow["id"], flow_name=flow.get("name"),
-                          trigger="manual" if actor == "user" else "agent", status="running"))
+                          trigger="agent" if agent else "manual", status="running",
+                          started_by=by[:255], started_by_id=me.id))
         await db.commit()
     await ws_manager.broadcast(flow["id"], {"type": "run_started", "actor": actor, "run_id": run_id})
 
@@ -75,6 +81,9 @@ async def run(project_id: str, flow: dict, maps: dict, *, actor: str = "user", r
         if old:
             await db.execute(delete(RunLog).where(RunLog.run_id.in_(old)))
             await db.commit()
+    audit.event("run.finished", principal=me, ok=status in ("ok", "stopped"), project=project_id,
+                target=flow.get("name") or flow["id"],
+                detail={"status": status, "run_id": run_id, "flow_id": flow["id"], **({"agent": agent} if agent else {})})
     return {"run_id": run_id, "status": status, "error": error, "duration_ms": duration,
             "results": results, "output": output}
 

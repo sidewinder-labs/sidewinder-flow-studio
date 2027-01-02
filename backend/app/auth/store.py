@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, UTC
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.auth.hashing import digest, new_secret
 from app.core.database import AsyncSessionLocal
@@ -48,6 +48,12 @@ async def set_secret(name: str, value_hash: str) -> None:
             row.value_hash, row.updated_at = value_hash, _now()
         else:
             db.add(AuthSecret(name=name, value_hash=value_hash))
+        await db.commit()
+
+
+async def delete_secret(name: str) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(AuthSecret).where(AuthSecret.name == name))
         await db.commit()
 
 
@@ -139,6 +145,16 @@ async def revoke_token(token_id: str, principal_id: str | None = None) -> bool:
         n = (await db.execute(q)).rowcount
         await db.commit()
     return bool(n)
+
+
+async def reassign_tokens(from_principal: str, to_principal: str) -> int:
+    """Hand one principal's API tokens to another (the instance's, to its first
+    admin, when accounts are set up): scripts using them keep working."""
+    async with AsyncSessionLocal() as db:
+        n = (await db.execute(update(ApiToken).where(ApiToken.principal_id == from_principal)
+                              .values(principal_id=to_principal))).rowcount
+        await db.commit()
+    return n or 0
 
 
 async def lookup_token(raw: str) -> ApiToken | None:

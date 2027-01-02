@@ -1,7 +1,9 @@
 """Enforcement: every API route, the WebSocket, and cross-site requests.
 
 - guard(area): the dependency each API router is mounted with. Signs the
-  request in through the provider and checks the route's permission.
+  request in through the provider and checks the route's permission, for the
+  project the request names (in its path, query or body) where there is one.
+  It leaves the caller in app.auth.access for the route to check the rest.
 - authorize_ws(websocket): the same for the run-event WebSocket.
 - OriginCheck: refuses state-changing requests and WebSockets that a browser
   sends from another site (CSRF, and cross-site WebSocket hijacking, which
@@ -16,7 +18,9 @@ from fastapi import HTTPException, Request, Response
 from starlette.requests import HTTPConnection
 from starlette.websockets import WebSocket
 
-from app.auth.permissions import CATALOGUE, WS_PERMISSION, permission_for
+from app.auth import audit
+from app.auth.access import EVERY, Access, refusal, set_access
+from app.auth.permissions import SHARED, WS_PERMISSION, permission_for
 from app.auth.principal import Principal
 from app.auth.providers import SESSION_COOKIE, get_provider
 from app.auth.store import SESSION_MAX_DAYS
@@ -33,19 +37,53 @@ def guard(area: str):
         principal = await provider.authenticate(request)
         if principal is None:
             raise HTTPException(401, "Sign in to SFS.", headers={"WWW-Authenticate": 'Bearer realm="sfs"'})
-        if not provider.authorize(principal, perm):
-            raise HTTPException(403, f"You don't have permission to do this ({CATALOGUE[perm].lower()}).")
         request.state.principal = principal
+        set_access(Access(principal, provider))
+        holder = request.scope.get("sfs.audit")
+        body = await _json_body(request) if provider.scoped or holder is not None else None
+        projects = _projects_named(area, request, body)
+        if holder is not None:
+            audit.begin(holder, action=f"{area}.{getattr(request.scope.get('endpoint'), '__name__', '')}",
+                        principal=principal, project=next(iter(projects), None), path=request.path_params, body=body)
+        for project in (projects if provider.scoped and projects else (None,)):
+            if not provider.authorize(principal, perm, project=EVERY if perm in SHARED else project):
+                raise HTTPException(403, refusal(perm, project=project))
     setattr(check, GUARD_ATTR, area)
     check.__name__ = f"guard_{area}"
     return check
 
 
-async def authorize_ws(websocket: WebSocket, permission: str = WS_PERMISSION) -> Principal | None:
+async def _json_body(request: Request):
+    if request.method in ("GET", "HEAD") or "json" not in request.headers.get("content-type", ""):
+        return None
+    try:
+        return await request.json()
+    except ValueError:
+        return None                                           # the route answers 422
+
+
+def _projects_named(area: str, request: Request, body) -> list[str]:
+    """Every project a request is about. Routes name it `project_id`
+    (`pid` in /api/projects, `project` in /api/data), or inside an Explore
+    `source`; tests/test_access.py keeps it that way."""
+    path, found = request.path_params, [request.query_params.get("project_id"), request.path_params.get("project_id")]
+    if area == "projects":
+        found.append(path.get("pid"))
+    if isinstance(body, dict):
+        found.append(body.get("project_id"))
+        if area == "data":
+            found.append(body.get("project"))
+        if isinstance(body.get("source"), dict):
+            found.append(body["source"].get("project_id"))
+    return list(dict.fromkeys(p for p in found if isinstance(p, str) and p))
+
+
+async def authorize_ws(websocket: WebSocket, permission: str = WS_PERMISSION,
+                       project: str | None = None) -> Principal | None:
     """The principal for a WebSocket, or None: then close it with 4401/4403."""
     provider = get_provider()
     principal = await provider.authenticate(websocket)
-    if principal is None or not provider.authorize(principal, permission):
+    if principal is None or not provider.authorize(principal, permission, project=project):
         return None
     return principal
 

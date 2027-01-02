@@ -69,6 +69,32 @@ def writers() -> dict[str, list[dict]]:
     return out
 
 
+def projects_by_report() -> dict[str, set[str]]:
+    """report → the projects it belongs to: those with a node that publishes
+    it, and the one that published it last."""
+    from app.services import flow_ops
+    out: dict[str, set[str]] = {}
+    for p in _projects():
+        for r in flow_reports(p.get("flows", [])) | flow_reports(flow_ops.live_flows(p["id"])):
+            out.setdefault(r, set()).add(p["id"])
+    for r, pid in report_store.report_writers().items():
+        out.setdefault(r, set()).add(pid)
+    return out
+
+
+def projects_of(report: str) -> set[str]:
+    from app.auth.access import access
+    return projects_by_report().get(report_store.sanitize_table(report), set()) if access().limited else set()
+
+
+def check_may_edit(report: str) -> None:
+    """Changing a report needs edit rights in every project that publishes it:
+    its code goes into their Report nodes."""
+    from app.auth.access import EVERY, access
+    for p in projects_of(report) or {EVERY}:
+        access().require("projects.edit", project=p)
+
+
 def node_meta(data: dict, project_id: str, report_name: str) -> dict:
     """Title, folder, description and tags as the Report node sets them. A
     blank folder keeps the one set in Meta → Reports, else the project's name

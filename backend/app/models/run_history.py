@@ -13,6 +13,8 @@ class RunHistory(Base):
     flow_id: Mapped[str] = mapped_column(String(36), index=True)
     flow_name: Mapped[str | None] = mapped_column(String(255))
     trigger: Mapped[str] = mapped_column(String(16))          # manual | schedule
+    started_by: Mapped[str | None] = mapped_column(String(255))     # the person's (or agent's) name
+    started_by_id: Mapped[str | None] = mapped_column(String(255))  # their principal id; null for the scheduler
     status: Mapped[str] = mapped_column(String(16))           # running | ok | error | stopped
     attempt: Mapped[int] = mapped_column(Integer, default=1)  # 1..max_retries+1
     started_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))

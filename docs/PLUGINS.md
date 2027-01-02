@@ -529,7 +529,7 @@ A pack using the kit declares `requires_api = ">=2.3,<3"`.
 
 ### Plugin API version
 
-`api.PLUGIN_API_VERSION` is `(2, 3)`. The minor number grows when something is
+`api.PLUGIN_API_VERSION` is `(2, 4)`. The minor number grows when something is
 added; the major number changes only on a breaking change to `RegistryAPI`,
 the engine or connection-type hooks, `app.connectors.kit`, or the helpers node
 code relies on. A plugin that needs something added in 2.3 checks
@@ -556,8 +556,8 @@ class MyProvider(AuthProvider):
     async def authenticate(self, conn):            # a request or a WebSocket
         ...                                         # → Principal, or None if not signed in
 
-    def authorize(self, principal, permission):     # default: permission in principal.permissions
-        ...
+    def authorize(self, principal, permission, *, project=None, connection=None):
+        ...                                         # default: permission in principal.permissions
 
 def register(api):
     api.register_auth_provider(MyProvider())
@@ -573,11 +573,30 @@ What stays SFS's, for every provider: the route guard, sessions and API tokens
   route needs one of them (a test enforces it), so a provider decides access
   to all of SFS by answering `authorize`.
 - **A `Principal`** has an `id` (sessions and tokens point at it), a `name`
-  shown in the app, and the `permissions` it holds.
+  shown in the app, and the `permissions` it holds. `login` is the unique
+  sign-in name where people have their own.
+- **Rights by project and connection** (plugin API 2.4). With `scoped = True`,
+  SFS also asks about a project (its id; `"*"` for every project and for what
+  belongs to none; None for "in at least one") and a connection (its name), and
+  hides or refuses what the answer excludes. SFS asks several times in a
+  request, so answer from memory. Names in `SHARED` (`app/auth/permissions.py`)
+  are about things every project shares and are asked with `"*"`. Code of your
+  own checks with `from app.auth.access import access`:
+  `access().require("flows.run", project=pid)`.
+- **Audit events** (2.4). `app.auth.audit.add_sink(fn)` receives each change
+  through the API, sign-in and finished run as a dict: `at`, `action`, `ok`,
+  `status`, `who`, `ip`, `project`, `target`, `detail`. Community stores none.
+  Sinks run inside the request: queue the event and return. A route adds
+  detail with `audit.note(name=…)`.
 - **Sign-in screens.** `status()` describes the sign-in methods for the
-  sign-in page (today `{"type": "password"}`); `login()` checks credentials and
+  sign-in page: `{"type": "password"}`, or `{"type": "accounts"}` for an email and a
+  password each; `login()` checks credentials and
   returns the principal, and SFS starts the session. Extra endpoints (an SSO
   callback) come from `routes()` and are mounted at `/api/auth/provider/`.
+- **Screens for managing people** are part of the app
+  (`frontend/src/components/people`) and show when `status()` lists them in
+  `features`: `people`, `connection_access`, `audit`. Your `routes()` answer them.
+- **Recovery.** `python -m app.auth set-password --user <login>` calls `recover()`.
 
 Anyone holding `projects.edit` and `flows.run` can run code on the server.
 Describe roles that way: they choose who may change and run flows, they don't

@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.auth.access import access
 from app.core.config import settings
 from app.explore import compiler
 
@@ -79,7 +80,10 @@ def _cached_con(kind: str, project_id: str | None = None, node_id: str | None = 
             if not path.exists():
                 raise FileNotFoundError("Nothing has been persisted yet")
             con.execute("ATTACH ? AS sfs_persist (READ_ONLY)", [str(path)])
+            from app.services.persist_service import projects_of
             tbl = sanitize_table(table or "")
+            if not access().sees(projects_of(tbl)):
+                raise FileNotFoundError(f"No persisted table '{tbl}'")      # not theirs to know about
             if not con.execute("SELECT 1 FROM duckdb_tables() WHERE database_name = 'sfs_persist'"
                                " AND table_name = ?", [tbl]).fetchone():
                 raise FileNotFoundError(f"No persisted table '{tbl}'")

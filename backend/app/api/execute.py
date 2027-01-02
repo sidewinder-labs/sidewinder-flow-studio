@@ -5,9 +5,11 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Any
 
+from app.auth.access import access, everything_for, refusal, set_access
+from app.auth.permissions import needs
 from app.core.database import get_db
 from app.core.frame_cache import load_frame_head, get_frame_meta, clear_flow_cache
-from app.services.connection_service import list_connections, build_url, get_connect_args
+from app.services.connection_service import limit_maps, list_connections
 
 router = APIRouter()
 
@@ -45,11 +47,24 @@ async def run_flow(
 ):
     # A report's code published from the viewer beats a stale copy in the editor
     from app.services.report_service import keep_viewer_code
-    body.flow_state = keep_viewer_code(body.project_id, [body.flow_state])[0]
+    me = access()
+    if me.can("projects.edit", project=body.project_id):
+        body.flow_state = keep_viewer_code(body.project_id, [body.flow_state])[0]
+        body.flow_state["id"] = body.flow_id
+    else:
+        # May run but not edit: what the browser sends isn't theirs to decide,
+        # the saved flow runs, with the connections it uses
+        from app.services import project_service
+        saved = (project_service.get_project(body.project_id) or {}).get("flows", [])
+        flow = next((f for f in saved if f["id"] == body.flow_id), None)
+        if flow is None:
+            raise HTTPException(404, "This flow hasn't been saved yet, so only people who can edit it can run it.")
+        body.flow_state = flow
+        set_access(everything_for(me.principal))
     # Anything that fails before the background task starts must come back as
     # a readable message — otherwise the UI just sees an opaque 500.
     try:
-        maps = await _maps(db)
+        maps = limit_maps(await _maps(db))
     except Exception as exc:
         raise HTTPException(status_code=500,
                             detail=f"Could not prepare the run: {type(exc).__name__}: {exc}")
@@ -58,7 +73,7 @@ async def run_flow(
     import uuid
     from app.services import run_service
     run_id = str(uuid.uuid4())
-    background_tasks.add_task(run_service.run, body.project_id, body.flow_state, maps, run_id=run_id,
+    background_tasks.add_task(run_service.run, body.project_id, body.flow_state, maps, run_id=run_id, actor=me.actor,
                               start_from_node=body.start_from_node, resume_from_node=body.resume_from_node)
     return {"status": "started", "flow_id": body.flow_id, "run_id": run_id}
 
@@ -98,12 +113,17 @@ class FlushPersistRequest(BaseModel):
 
 
 @router.post("/flush-persist")
+@needs("projects.edit")
 async def flush_persist(body: FlushPersistRequest, db: AsyncSession = Depends(get_db)):
     from app.core import report_store
     if body.target == "local":
+        from app.services import persist_service
+        if not access().sees(persist_service.projects_of(body.table_name), "projects.edit"):
+            raise HTTPException(403, refusal("projects.edit"))
         await run_in_threadpool(report_store.drop_persist, body.table_name)
     else:
         import sqlalchemy as sa
+        access().require("connections.use", connection=body.target)
         urls = await _build_connection_urls(db)
         url = urls.get(body.target)
         if not url:

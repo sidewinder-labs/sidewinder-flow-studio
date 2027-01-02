@@ -49,12 +49,14 @@ def _trigger_config(flow: dict) -> dict:
 async def _record(status: str, run_id: str, project_id: str, flow_id: str,
                   flow_name: str | None, attempt: int, t0: float | None = None,
                   results: list | None = None, err: str | None = None):
+    from app.auth import audit
+    from app.auth.principal import SCHEDULER
     from app.core.database import AsyncSessionLocal
     from app.models.run_history import RunHistory
     async with AsyncSessionLocal() as db:
         if status == "running":
             db.add(RunHistory(id=run_id, project_id=project_id, flow_id=flow_id,
-                              flow_name=flow_name, trigger="schedule",
+                              flow_name=flow_name, trigger="schedule", started_by=SCHEDULER.name,
                               status="running", attempt=attempt))
         else:
             row = await db.get(RunHistory, run_id)
@@ -67,6 +69,9 @@ async def _record(status: str, run_id: str, project_id: str, flow_id: str,
                 row.nodes_error = sum(1 for r in results if r.get("status") == "error")
                 row.error = err
         await db.commit()
+    if status != "running":
+        audit.event("run.finished", principal=SCHEDULER, ok=status in ("ok", "stopped"), project=project_id,
+                    target=flow_name or flow_id, detail={"status": status, "run_id": run_id, "flow_id": flow_id})
 
 
 async def _run_scheduled(project_id: str, flow_id: str):

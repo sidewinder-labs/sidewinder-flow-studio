@@ -41,10 +41,18 @@ CATALOGUE: dict[str, str] = {
     "settings.view":    "See settings",
     "settings.admin":   "Change settings, AI providers; restart SFS",
     "admin.view":       "Diagnostics",
-    "auth.manage":      "Change the password and manage API tokens",
+    "auth.manage":      "Manage how people sign in",
+    "account.manage":   "Change your own password and manage your own API tokens",
+    "people.manage":    "Manage people, their roles and access to connections",
+    "audit.view":       "See the audit log",
 }
 
 ALL = frozenset(CATALOGUE)
+
+# What these change is shared by every project, so a role in one project isn't
+# enough: providers with per-project roles go by the role for all projects.
+SHARED = frozenset({"connections.edit", "variables.edit", "library.edit", "plugins.admin", "settings.admin",
+                    "admin.view", "auth.manage", "people.manage", "audit.view"})
 
 # area → (permission to read, permission to change)
 AREAS: dict[str, tuple[str, str]] = {

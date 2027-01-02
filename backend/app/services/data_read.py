@@ -93,7 +93,9 @@ def _table_exists(path: Path, db: str, table: str) -> bool:
 
 def read_cached(spec: dict, cap: int, timeout: float) -> pa.Table:
     """persisted / flow+node / report sources (DuckDB, read-only)."""
+    from app.auth.access import access
     from app.core import report_store
+    from app.services import persist_service, report_service
     columns, limit = spec.get("columns"), spec.get("limit")
     sql = spec.get("sql")
     if sql:                                   # one read query over the source, in DuckDB's SQL
@@ -106,21 +108,22 @@ def read_cached(spec: dict, cap: int, timeout: float) -> pa.Table:
         tbl = report_store.sanitize_table(spec["persisted"])
         path = Path(settings.PERSIST_DB)
         with report_store.PERSIST_LOCK:          # compaction swaps the file
-            if not path.exists() or not _table_exists(path, "p", tbl):
+            if not path.exists() or not _table_exists(path, "p", tbl) or not access().sees(persist_service.projects_of(tbl)):
                 raise SourceNotFound(f"No persisted table '{tbl}'")
             return _duckdb_read(_attached(path, "p", tbl), columns, limit, cap, timeout, sql)
     if spec.get("report"):
         tbl = report_store.sanitize_table(spec["report"])
         path = report_store.reports_db_path()
         with report_store.REPORTS_LOCK:
-            if not path.exists() or tbl.startswith("_") or not _table_exists(path, "r", tbl):
+            if not path.exists() or tbl.startswith("_") or not _table_exists(path, "r", tbl) \
+                    or not access().sees(report_service.projects_of(tbl)):
                 raise SourceNotFound(f"No report '{tbl}'")
             return _duckdb_read(_attached(path, "r", tbl), columns, limit, cap, timeout, sql)
     if spec.get("node"):
         from app.core.frame_cache import frame_path, has_frame
         from app.engine.executor import _duckdb_scan
         project_id = spec.get("project") or _project_of(spec.get("flow"), spec["node"])
-        if not project_id or not has_frame(project_id, spec["node"]):
+        if not project_id or not has_frame(project_id, spec["node"]) or not access().can("data.view", project=project_id):
             raise SourceNotFound("This node has no output yet: run its flow. (Node outputs are a cache; "
                                  "persist the node for data that lasts.)")
         scan = _duckdb_scan(frame_path(project_id, spec["node"]))

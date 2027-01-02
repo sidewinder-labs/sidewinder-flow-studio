@@ -74,6 +74,24 @@ def writers() -> dict[str, list[dict]]:
     return out
 
 
+def projects_by_table() -> dict[str, set[str]]:
+    """table → the projects it belongs to: those with a node that writes it
+    (as saved or being edited), and the one that wrote it last."""
+    from app.services import flow_ops
+    out: dict[str, set[str]] = {}
+    for p in _projects():
+        for t in local_tables(p.get("flows", [])) | local_tables(flow_ops.live_flows(p["id"])):
+            out.setdefault(t, set()).add(p["id"])
+    for t, pid in report_store.persist_writers().items():
+        out.setdefault(t, set()).add(pid)
+    return out
+
+
+def projects_of(table: str) -> set[str]:
+    from app.auth.access import access
+    return projects_by_table().get(report_store.sanitize_table(table), set()) if access().limited else set()
+
+
 def tables_being_written() -> set[str]:
     """Tables a flow that is running now persists to (as saved)."""
     from app.engine.active_runs import all_running

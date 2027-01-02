@@ -75,4 +75,4 @@ def test_reads_and_changes_need_different_permissions(monkeypatch):
     assert by_route[("POST", "/api/agent/providers")] == "settings.admin"
     assert by_route[("PUT", "/api/plugins/licence")] == "plugins.admin"
     assert by_route[("PUT", "/api/settings/")] == "settings.admin"
-    assert by_route[("POST", "/api/auth/tokens")] == "auth.manage"
+    assert by_route[("POST", "/api/auth/tokens")] == "account.manage"

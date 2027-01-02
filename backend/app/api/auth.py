@@ -1,6 +1,7 @@
 """Signing in and out, the instance password, and API tokens.
 
-/status, /login, /setup and /logout are public; the rest need auth.manage.
+/status, /login, /setup and /logout are public; the rest are about the
+caller's own account (account.manage).
 What a provider doesn't support it refuses with a message (AuthError).
 """
 from __future__ import annotations
@@ -9,9 +10,10 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app.auth import ratelimit, store
+from app.auth import audit, ratelimit, store
+from app.auth.access import EVERY, Access
 from app.auth.guard import clear_session_cookie, principal_of, set_session_cookie
-from app.auth.permissions import CATALOGUE, public
+from app.auth.permissions import CATALOGUE, SHARED, needs, public
 from app.auth.principal import Principal
 from app.auth.providers import SESSION_COOKIE, AuthError, get_provider
 
@@ -42,10 +44,14 @@ def _throttled(request: Request) -> JSONResponse | None:
 async def status(request: Request):
     provider = get_provider()
     principal = await provider.authenticate(request)
-    perms = sorted(p for p in CATALOGUE if principal and provider.authorize(principal, p))
+    perms = sorted(p for p in CATALOGUE if principal and provider.authorize(
+        principal, p, project=EVERY if p in SHARED else None))
+    everywhere = sorted(p for p in perms if provider.authorize(principal, p, project=EVERY))
     return {"provider": provider.name, "sign_in_required": provider.sign_in_required,
             "signed_in": principal is not None, "user": principal.public() if principal else None,
-            "permissions": perms, **(await provider.status())}
+            # permissions: in at least one project; permissions_everywhere: in all of them
+            "permissions": perms, "permissions_everywhere": everywhere,
+            "actor": Access(principal, provider).actor if principal else None, **(await provider.status())}
 
 
 @router.post("/login")
@@ -59,9 +65,17 @@ async def login(request: Request, payload: dict):
     except AuthError as e:
         if e.status == 401:
             ratelimit.failed(key)
+        audit.event("auth.login", principal=_claimed(payload), ok=False, status=e.status, ip=key)
         return _refused(e)
     ratelimit.succeeded(key)
+    audit.event("auth.login", principal=principal, ip=key)
     return await _signed_in(request, principal)
+
+
+def _claimed(payload: dict) -> Principal:
+    """A failed sign-in: who they said they were."""
+    who = str(payload.get("login") or "").strip()[:255]
+    return Principal(id="", name=who or "Unknown", kind="unknown", login=who or None, permissions=frozenset())
 
 
 @router.post("/setup")
@@ -75,6 +89,7 @@ async def setup(request: Request, payload: dict):
         if e.status == 401:
             ratelimit.failed(ratelimit.client_key(request))
         return _refused(e)
+    audit.event("auth.setup", principal=principal, ip=ratelimit.client_key(request))
     return await _signed_in(request, principal)
 
 
@@ -84,6 +99,8 @@ async def logout(request: Request):
     cookie = request.cookies.get(SESSION_COOKIE)
     if cookie:
         from app.auth.hashing import digest
+        if (who := await get_provider().authenticate(request)) is not None:
+            audit.event("auth.logout", principal=who, ip=ratelimit.client_key(request))
         await store.end_session(digest(cookie))
     resp = JSONResponse({"ok": True})
     clear_session_cookie(resp, request)
@@ -96,6 +113,7 @@ class PasswordChange(BaseModel):
 
 
 @router.post("/password")
+@needs("account.manage")
 async def change_password(request: Request, body: PasswordChange):
     if (r := _throttled(request)):
         return r
@@ -122,11 +140,13 @@ class TokenCreate(BaseModel):
 
 
 @router.get("/tokens")
+@needs("account.manage")
 async def list_tokens(request: Request):
     return await store.list_tokens(_token_owner(request))
 
 
 @router.post("/tokens", status_code=201)
+@needs("account.manage")
 async def create_token(request: Request, body: TokenCreate):
     if body.expires_days is not None and body.expires_days < 1:
         raise HTTPException(400, "A token lasts at least one day; leave it blank for no expiry.")
@@ -135,6 +155,7 @@ async def create_token(request: Request, body: TokenCreate):
 
 
 @router.delete("/tokens/{token_id}", status_code=204)
+@needs("account.manage")
 async def revoke_token(request: Request, token_id: str):
     if not await store.revoke_token(token_id, _token_owner(request)):
         raise HTTPException(404, "No such token.")

@@ -1,6 +1,7 @@
 """Server-side sign-in commands: the way back in when the password is lost.
 
     python -m app.auth set-password      set or reset the password; signs everyone out
+                       [--user EMAIL]    with accounts: that person's, as an administrator
     python -m app.auth sign-out-all      end every browser session
     python -m app.auth revoke-tokens     revoke every API token
 
@@ -17,11 +18,17 @@ import os
 import sys
 
 
-async def _set_password(from_stdin: bool) -> int:
+async def _set_password(from_stdin: bool, user: str | None = None) -> int:
     from app.auth import store
     from app.auth.hashing import check_new_password, hash_password
     from app.auth.password import PRINCIPAL_ID, SECRET_NAME
-    if os.getenv("SFS_PASSWORD"):
+    from app.auth.providers import get_provider
+    provider = get_provider()
+    accounts = provider.name not in ("password", "none")
+    if accounts and not user:
+        print("People have their own accounts here. Say whose password: --user <email>", file=sys.stderr)
+        return 1
+    if os.getenv("SFS_PASSWORD") and not accounts:
         print("SFS_PASSWORD is set, and it wins at every start: change it there instead.", file=sys.stderr)
         return 1
     if from_stdin:
@@ -36,6 +43,13 @@ async def _set_password(from_stdin: bool) -> int:
     except ValueError as e:
         print(f"{e} Nothing changed.", file=sys.stderr)
         return 1
+    if accounts:
+        try:
+            print(await provider.recover(user, pw))
+            return 0
+        except ValueError as e:
+            print(f"{e} Nothing changed.", file=sys.stderr)
+            return 1
     await store.set_secret(SECRET_NAME, hash_password(pw))
     n = await store.end_sessions(PRINCIPAL_ID)
     print(f"Password set. {n} browser session(s) signed out.")
@@ -47,15 +61,19 @@ async def _main(argv: list[str]) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("set-password", help="set or reset the instance password")
     sp.add_argument("--stdin", action="store_true", help="read the password from standard input")
+    sp.add_argument("--user", help="whose, where people have their own accounts: makes them an active administrator")
     sub.add_parser("sign-out-all", help="end every browser session")
     sub.add_parser("revoke-tokens", help="revoke every API token")
     args = p.parse_args(argv)
 
+    from app.engine import executor  # noqa: F401 — plugins may provide the accounts
+    from app.engine.registry import load_plugins
+    load_plugins()
     from app.core.database import init_db
     await init_db()
     from app.auth import store
     if args.cmd == "set-password":
-        return await _set_password(args.stdin)
+        return await _set_password(args.stdin, args.user)
     if args.cmd == "sign-out-all":
         print(f"{await store.end_sessions()} session(s) ended.")
         return 0

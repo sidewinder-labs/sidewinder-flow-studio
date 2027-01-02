@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.auth.access import access
 from app.core.database import get_db
 from app.connectors import sqlglot_dialect
 from app.explore import catalog, drill, live, nodegen, sources
@@ -78,7 +79,10 @@ class DrillIn(BaseModel):
 
 
 async def _engine(db: AsyncSession, name: str | None):
-    """Pooled SQLAlchemy engine + SQLGlot dialect for a named SFS connection."""
+    """Pooled SQLAlchemy engine + SQLGlot dialect for a named SFS connection,
+    if the caller may use it."""
+    if name:
+        access().require("connections.use", connection=name)
     maps = connection_maps(await list_connections(db))
     if not name or name not in maps["urls"]:
         raise HTTPException(404, f"Connection '{name}' not found")
@@ -114,13 +118,20 @@ def _db_error(prefix: str, exc: Exception) -> HTTPException:
 
 @router.get("/sources")
 async def list_sources(db: AsyncSession = Depends(get_db)):
+    a = access()
     out = await run_in_threadpool(sources.list_cached)
     # Names and dialects only — credentials never leave the connection service.
     # Browser settings are non-secret (they export with the connection).
     from app import connectors
     out["connections"] = [{"name": c.name, "dialect": c.dialect, "browser": browser_settings(c)}
                           for c in await list_connections(db)
-                          if (t := connectors.get(c.dialect)) is not None and t.kind == "sql" and t.sqlglot]
+                          if (t := connectors.get(c.dialect)) is not None and t.kind == "sql" and t.sqlglot
+                          and (not a.limited or a.can("connections.use", connection=c.name))]
+    if a.limited:
+        from app.services import persist_service
+        out["frames"] = [f for f in out["frames"] if a.can("data.view", project=f["project_id"])]
+        who = persist_service.projects_by_table()
+        out["persisted"] = [p for p in out["persisted"] if a.sees(who.get(p["table"], ()))]
     return out
 
 
@@ -159,7 +170,9 @@ class BrowserIn(BaseModel):
 
 
 @router.put("/browser-settings")
+@needs("projects.edit")
 async def put_browser_settings(body: BrowserIn, db: AsyncSession = Depends(get_db)):
+    access().require("connections.use", connection=body.connection)
     c = next((c for c in await list_connections(db) if c.name == body.connection), None)
     if not c:
         raise HTTPException(404, f"Connection '{body.connection}' not found")
@@ -292,7 +305,7 @@ def _flow_of(project_id: str, node_id: str) -> str | None:
 
 
 @router.post("/report")
-@needs("flows.run")
+@needs("projects.edit")
 async def save_report(body: ReportIn, db: AsyncSession = Depends(get_db)):
     """Save the chart as a live report's draft: its query read with sfs.read,
     its chart as Vega-Lite. Published from the viewer's Drafts, like any
@@ -356,6 +369,7 @@ async def get_drill_config(kind: str, project_id: str | None = None, node_id: st
 
 
 @router.put("/drill-config")
+@needs("projects.edit")
 async def put_drill_config(body: DrillConfigIn):
     _cached_only(body.source)
     try:
